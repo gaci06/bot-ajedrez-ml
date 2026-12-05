@@ -1,0 +1,92 @@
+"""Pruebas del bot. Necesitan python-chess (pip install chess); si no está, se saltan."""
+
+import contextlib
+import io
+import random
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+try:
+    import chess  # noqa: F401
+
+    HAY_CHESS = True
+except ImportError:
+    HAY_CHESS = False
+
+
+@unittest.skipUnless(HAY_CHESS, "falta python-chess: pip install chess")
+class TestBot(unittest.TestCase):
+    def test_codificacion_igual_que_la_del_entrenamiento(self):
+        """Si el bot codificara distinto que entrenar.py, la red vería otra cosa y jugaría a ciegas."""
+        import bot
+        from fen import codificar
+
+        rng = random.Random(3)
+        for _ in range(30):
+            b = chess.Board()
+            for _ in range(rng.randint(0, 60)):
+                if b.is_game_over():
+                    break
+                b.push(rng.choice(list(b.legal_moves)))
+                self.assertTrue(np.array_equal(bot.codificar_tablero(b), codificar(b.fen())), b.fen())
+
+    def test_atajo_de_la_primera_capa_igual_que_la_red_completa(self):
+        import bot
+
+        rng = np.random.default_rng(0)
+        capas = [773, 16, 8, 1]
+        pesos = {}
+        for i in range(3):
+            pesos[f"W{i}"] = rng.normal(size=(capas[i], capas[i + 1])).astype(np.float32) * 0.1
+            pesos[f"b{i}"] = rng.normal(size=capas[i + 1]).astype(np.float32) * 0.1
+        with tempfile.TemporaryDirectory() as d:
+            np.savez(Path(d) / "pesos.npz", **pesos)
+            ev = bot.EvalRed(Path(d))
+        b = chess.Board("r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3")
+        x = bot.codificar_tablero(b).astype(np.float32)
+        h = np.maximum(x @ pesos["W0"] + pesos["b0"], 0)
+        h = np.maximum(h @ pesos["W1"] + pesos["b1"], 0)
+        esperado = 1 / (1 + np.exp(-(h @ pesos["W2"] + pesos["b2"])[0]))
+        self.assertAlmostEqual(ev(b), float(esperado), places=5)
+
+    def test_ve_el_mate_en_uno(self):
+        import bot
+
+        b = chess.Board("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1")
+        m, s = bot.Buscador(bot.EvalMaterial(), 2).elegir(b)
+        self.assertEqual(m.uci(), "a1a8")
+        self.assertGreater(s, 9)
+
+    def test_captura_la_dama_gratis_y_no_cuelga_la_suya(self):
+        import bot
+
+        b = chess.Board("4k3/8/8/3q4/8/8/3R4/4K3 w - - 0 1")  # la torre de d2 gana la dama de d5
+        m, _ = bot.Buscador(bot.EvalMaterial(), 2).elegir(b)
+        self.assertEqual(m.uci(), "d2d5")
+        b = chess.Board("4k3/8/8/8/8/2p5/8/Q3K3 w - - 0 1")  # Qxc3 es gratis; Qa5? no gana nada
+        m, _ = bot.Buscador(bot.EvalMaterial(), 2).elegir(b)
+        self.assertEqual(m.uci(), "a1c3")
+
+    def test_torneo_corto_funciona(self):
+        import bot
+
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            bot.main(["torneo", "--a", "material", "--b", "azar", "--partidas", "2", "--profundidad", "1", "--max-plies", "40"])
+        self.assertIn("2 partidas", buf.getvalue())
+
+    def test_elo(self):
+        import bot
+
+        self.assertIn("+0 Elo", bot.elo(5, 10))
+        self.assertIn("no se puede estimar", bot.elo(10, 10))
+
+
+if __name__ == "__main__":
+    unittest.main()

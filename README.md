@@ -1,0 +1,141 @@
+# Bot de ajedrez con red neuronal
+
+Una red neuronal (Keras) que aprende a evaluar posiciones a partir de evaluaciones de Stockfish, y un bot que la usa para buscar jugadas con minimax y poda alfa-beta.
+
+Es un proyecto para aprender machine learning de principio a fin: datos, análisis exploratorio, línea base, red, evaluación y uso real. No pretende jugar bien: pretende que cada decisión se pueda medir.
+
+## Instalación
+
+TensorFlow 2.22 funciona con Python 3.10–3.14 (no con 3.15), y en Windows nativo solo usa la CPU. Con Anaconda:
+
+```bash
+conda create -n bot-ajedrez python=3.13
+conda activate bot-ajedrez
+pip install -r requirements.txt
+python -m unittest -v      # pruebas
+```
+
+## Fases
+
+| Fase | Archivo | Qué sale | Estado |
+|---|---|---|---|
+| 1. Datos | `datos.py`, `fen.py` | CSV limpio con posiciones y su probabilidad de victoria | ✅ |
+| 2. Análisis exploratorio | `eda.py` | Mates, posiciones decididas, fases y cuánto explica el material | ✅ |
+| 3. Línea base | `linea_base.py`, `comun.py` | Evaluación solo por material: la cifra que la red tiene que batir | ✅ |
+| 4. Red | `entrenar.py` | Red densa en Keras; MAE/MSE en datos que no ha visto | ✅ |
+| 5. Bot | `bot.py` | Minimax con poda alfa-beta usando la red; partidas contra la línea base | ✅ |
+
+## Fase 1: datos
+
+```bash
+python datos.py --n 200000
+```
+
+Lee la base abierta de evaluaciones de Lichess (`lichess_db_eval.jsonl.zst`, en https://database.lichess.org/) mientras la descarga, sin bajar el archivo entero, y guarda `data/posiciones.csv.gz`.
+
+Decisiones (todas se pueden cambiar con parámetros):
+
+- **Qué evaluación usar**: la de mayor profundidad y su primera línea, como recomienda Lichess.
+- **Profundidad mínima**: 20 (`--profundidad-min`).
+- **Repetidas**: se descartan.
+- **Objetivo de la red**: probabilidad de victoria de blancas, `1 / (1 + e^(-0.00368208·cp))` (fórmula de Lichess). Se usa en lugar de los centipeones porque +15 y +25 son igual de ganadas, y en centipeones la red gastaría su esfuerzo en esa diferencia.
+- **Mates**: cuentan como 1 (ganan blancas) o 0 (ganan negras).
+- **Perspectiva**: Lichess no dice si las evaluaciones van desde blancas o desde el bando que mueve. `datos.py` lo comprueba con los datos: si más material blanco sube la evaluación mueva quien mueva, van desde blancas. Si la comprobación no es clara, no guarda nada.
+- **Posiciones tranquilas**: se guarda la primera jugada del motor y si la posición es tranquila (sin jaque, y la mejor jugada no es captura ni coronación). En las no tranquilas la evaluación depende de la jugada siguiente, y una evaluación estática no puede verlo. Se detecta sin librerías, en `fen.py`.
+- **Sesgo de muestra**: leer las primeras N líneas puede no ser representativo del archivo entero. `--salto 10` lee 1 de cada 10 líneas. El análisis exploratorio (fase 2) dirá si hace falta.
+
+Codificación de una posición (`fen.py`): 12 planos (6 piezas × 2 colores) × 64 casillas, más el turno y 4 enroques: 773 ceros y unos.
+
+## Fase 2: análisis exploratorio
+
+```bash
+python eda.py
+```
+
+Imprime un resumen y guarda 3 gráficas en `data/eda/`: distribución del objetivo (con los mates aparte), probabilidad según la diferencia de material y posiciones por fase.
+
+- **Fase**: el FEN de Lichess no trae número de jugada, así que se estima por material sin peones (inicio = 62): 50 o más = mucho material; 26 o menos = final, como en el analizador; el resto = medio juego.
+- **"Decidida"**: una parte gana con un 95% o más sin que haya mate. Umbral elegido, no estándar.
+- Para comprobar si el principio del archivo es representativo: `python datos.py --n 200000 --salto 20 --salida data/salto20.csv.gz` y `python eda.py --entrada data/salto20.csv.gz --salida data/eda_salto20`.
+
+## Fase 3: línea base
+
+```bash
+python linea_base.py
+```
+
+Dos referencias que la red tiene que batir, medidas con las mismas posiciones de prueba que usará la red:
+
+1. **Media**: predecir siempre la probabilidad media. Es "no saber nada".
+2. **Material**: `prob = 1 / (1 + e^(-k · material))`. Solo cuenta piezas; `k` se ajusta con los datos de entrenamiento.
+
+- **Partición** (`comun.py`): 80% entrenamiento, 10% validación y 10% prueba, decidido por un hash del FEN. Una posición cae siempre en el mismo grupo, así que la red nunca se mide con posiciones que ha visto.
+- **Métricas**: MAE y MSE, también por tipo de posición (sin mate, igualadas, decididas, finales). El MAE × 100 es el error medio en puntos de % de victoria.
+- **Ojo con "igualadas"**: ahí la media parece buena porque el objetivo ya está cerca del 50%. En ese tramo, lo que hay que comparar es la red contra el material.
+
+## Lo que dijeron los datos reales (200.000 posiciones, 5-12-2026)
+
+- **Mates: 19,4%** (16,3% leyendo 1 de cada 20 líneas, así que no es un sesgo del principio del archivo). El **84% están en finales**: el 49% de las posiciones de final son mates.
+- **Igualadas (35–65%): 61,5%**. Decididas sin mate: 2,7%. Los datos son casi bimodales.
+- **El material explica poco**: correlación 0,33, y la probabilidad no sube con la ventaja (+3 → 0,63; +8 → 0,62). Hipótesis: muchas posiciones están a mitad de una combinación. Por eso se añadió la marca de posición tranquila.
+- **Posiciones tranquilas** (muestra con salto 20): el 71,6% de las guardadas. Correlación material–probabilidad: 0,44 en tranquilas frente a 0,21 en no tranquilas. Mejora, pero el material sigue explicando solo una parte.
+
+## Fase 4: red
+
+```bash
+python linea_base.py --entrada data/salto20.csv.gz
+python entrenar.py --entrada data/salto20.csv.gz
+```
+
+- **Con qué se entrena**: posiciones tranquilas y sin mate (`--todas` para usar todas). Se mide en todos los tramos de prueba.
+- **Red**: 773 → 256 → 64 → 1 (ReLU, dropout 0,2, L2 1e-5, sigmoide al final). Pérdida MSE, Adam 1e-3, lotes de 512. Se para si la validación no mejora en 3 épocas y se queda con la mejor.
+- **Cifra a batir** (línea base por material, tranquilas sin mate, salto 20): **MAE 10,2 puntos, MSE 0,0243**. En igualadas: MAE 5,8, MSE 0,0074.
+- **Simetría de colores** (`fen.espejo`): cada posición del entrenamiento se añade también con el tablero girado y los colores cambiados, con objetivo 1 − p. Duplica los datos sin inventar nada. Validación y prueba no se tocan. `--sin-espejo` lo desactiva.
+- Semilla fija (42) para que dos ejecuciones con lo mismo den lo mismo.
+
+### Resultados
+
+Prueba, tranquilas sin mate (MAE en puntos · MSE):
+
+| Modelo | Datos | Material | Red | MSE frente al material |
+|---|---|---|---|---|
+| Red 1 | 200k | 10,2 · 0,0243 | 9,6 · 0,0202 | −17% |
+| + simetría de colores | 200k | 10,2 · 0,0243 | 9,2 · 0,0184 | −24% |
+| + simetría + más datos | 600k | 10,6 · 0,0252 | 8,7 · 0,0170 | −33% |
+
+- Red 1 sobreajustaba desde la época 5. Con simetría y 600k, entrenamiento (0,0198) y validación (0,0208) quedan cerca: ya no faltan datos.
+- **Corrección de método**: el tramo "igualadas (35–65%)" se eligió mirando el resultado real, y eso favorece a quien predice siempre cerca del 50%. Se sustituye como criterio por **"material igualado"** (definido por la posición: diferencia 0, tranquilas, sin mate), donde contar piezas siempre dice 50%, y se añade la **correlación** por tramo: un bot necesita ordenar bien las posiciones, y una predicción constante tiene correlación nula.
+
+Con la métrica corregida (600k, simetría; MAE en puntos · MSE · correlación):
+
+| Prueba | Media | Material | Red |
+|---|---|---|---|
+| Material igualado | 8,0 · 0,0135 · – | 6,6 · 0,0126 · – | **5,9 · 0,0090 · 0,51** |
+| Tranquilas sin mate | 12,7 · 0,0331 · – | 10,6 · 0,0252 · 0,49 | **8,7 · 0,0170 · 0,69** |
+| Igualadas por resultado | 6,1 · 0,0053 · – | 6,0 · 0,0076 · 0,06 | 6,0 · 0,0082 · 0,23 |
+
+La red evalúa algo más que el material: correlación 0,51 donde contar piezas no da información. Aun así explica solo una cuarta parte de la variación (0,51² ≈ 0,26).
+
+## Fase 5: bot
+
+```bash
+python bot.py torneo --a red --b material --partidas 20
+python bot.py jugar --color blancas
+```
+
+- **Búsqueda**: negamax con poda alfa-beta (profundidad 2 por defecto), capturas primero, y al final una búsqueda solo de capturas (hasta 4) para no evaluar posiciones con una pieza colgando. La red se entrenó con posiciones tranquilas.
+- **Comparación justa**: la misma búsqueda con la red o con el material; solo cambia la evaluación. Cada apertura (4 jugadas al azar) se juega con los dos colores.
+- **Velocidad**: la red se ejecuta con numpy (los pesos se exportan una vez a `pesos.npz`). La primera capa solo suma las filas de las ~37 entradas activas, en lugar de multiplicar las 773. Es la idea de las redes NNUE de Stockfish.
+- **Elo**: diferencia aproximada a partir del % de puntos, con un intervalo del 95%. Con 20 partidas el intervalo es muy ancho; no saques conclusiones de una diferencia pequeña.
+
+### Resultados del bot (profundidad 2)
+
+| Torneo | Partidas | Resultado (A) | Elo de A frente a B (95%) |
+|---|---|---|---|
+| material contra azar | 10 | 8 victorias, 2 tablas, 0 derrotas (90%) | +382 (de +159 a +1200) |
+| red contra material | 20 | 8 victorias, 10 tablas, 2 derrotas (65%) | +108 (de −41 a +314) |
+| red contra material, `--semilla 2` | 100 | 44 victorias, 52 tablas, 4 derrotas (70%) | **+147 (de +78 a +230)** |
+
+- Con 20 partidas el intervalo incluía el 0. Con 100 (otras aperturas) ya no: **con la misma búsqueda a profundidad 2, la red juega mejor que contar piezas.**
+- Límites: es Elo relativo a este bot de material, no un Elo de Chess.com o Lichess. El intervalo usa una aproximación normal que no aprovecha las tablas, así que es algo conservador. Con más profundidad, la búsqueda compensa parte de una mala evaluación y la ventaja podría reducirse; no se ha medido.
+- Las tablas contra un jugador al azar indican que, con profundidad 2, el bot gana material pero no sabe dar mate si el mate queda más lejos.

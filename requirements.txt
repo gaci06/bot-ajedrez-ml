@@ -1,0 +1,5 @@
+numpy
+zstandard        # leer el archivo comprimido de Lichess (fase 1)
+matplotlib       # gráficas del análisis exploratorio (fase 2)
+tensorflow>=2.22 # red neuronal con Keras (fase 4); necesita Python 3.10–3.14
+chess            # reglas del ajedrez para el bot (fase 5)
