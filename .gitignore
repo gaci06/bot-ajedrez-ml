@@ -1,5 +1,10 @@
 data/
-modelos/
+# Modelos: solo se sube el que usa el bot (pesos.npz pesa 0,8 MB y no necesita TensorFlow)
+modelos/*
+!modelos/espejo_600k/
+modelos/espejo_600k/*
+!modelos/espejo_600k/pesos.npz
+!modelos/espejo_600k/resultado.json
 __pycache__/
 *.pyc
 .venv/

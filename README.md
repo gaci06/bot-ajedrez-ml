@@ -4,6 +4,18 @@ Una red neuronal (Keras) que aprende a evaluar posiciones a partir de evaluacion
 
 Es un proyecto para aprender machine learning de principio a fin: datos, análisis exploratorio, línea base, red, evaluación y uso real. No pretende jugar bien: pretende que cada decisión se pueda medir.
 
+## Jugar contra el bot sin entrenar nada
+
+El repositorio incluye los pesos de la red ya entrenada (`modelos/espejo_600k/pesos.npz`, 0,8 MB). Para jugar o repetir el torneo solo hacen falta numpy y python-chess:
+
+```bash
+pip install numpy chess
+python bot.py jugar --color blancas
+python bot.py torneo --a red --b material --partidas 20
+```
+
+Los datos de Lichess no se suben (pesan cientos de MB): para entrenar otra red, sigue las fases de abajo.
+
 ## Instalación
 
 TensorFlow 2.22 funciona con Python 3.10–3.14 (no con 3.15), y en Windows nativo solo usa la CPU. Con Anaconda:
@@ -139,3 +151,7 @@ python bot.py jugar --color blancas
 - Con 20 partidas el intervalo incluía el 0. Con 100 (otras aperturas) ya no: **con la misma búsqueda a profundidad 2, la red juega mejor que contar piezas.**
 - Límites: es Elo relativo a este bot de material, no un Elo de Chess.com o Lichess. El intervalo usa una aproximación normal que no aprovecha las tablas, así que es algo conservador. Con más profundidad, la búsqueda compensa parte de una mala evaluación y la ventaja podría reducirse; no se ha medido.
 - Las tablas contra un jugador al azar indican que, con profundidad 2, el bot gana material pero no sabe dar mate si el mate queda más lejos.
+
+## Licencia
+
+GPL-3.0 (ver `LICENSE`), la misma que python-chess, que el bot usa para las reglas del ajedrez.
