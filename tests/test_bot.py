@@ -114,6 +114,17 @@ class TestBot(unittest.TestCase):
         self.assertEqual(m.uci(), "a1a8")
         self.assertGreater(s, 9)
 
+    def test_si_empatan_corona_a_dama(self):
+        """d1=D y d1=T valen lo mismo (el alfil de g4 se come la pieza nueva y el de c2 recaptura).
+        Antes, en la web, el empate lo ganaba la torre por el orden de generación de chess.js."""
+        import bot
+
+        b = chess.Board("6k1/p7/8/8/6B1/4K2P/P1bp4/8 b - - 0 1")
+        m, _ = bot.Buscador(bot.EvalMaterial(), 2).elegir(b)
+        self.assertEqual(m.uci(), "d2d1q")
+        ordenadas = bot.ordenar(b, [mv for mv in b.legal_moves if mv.promotion])
+        self.assertEqual([chess.piece_symbol(mv.promotion) for mv in ordenadas], ["q", "r", "b", "n"])
+
     def test_elo(self):
         import bot
 

@@ -116,12 +116,15 @@ def puntuar(board: chess.Board, ev) -> float:
 
 def ordenar(board: chess.Board, jugadas) -> list:
     """Capturas primero, y entre ellas las que ganan más (víctima valiosa, atacante barato).
+    Las promociones suben según la pieza: dama antes que torre, alfil o caballo. Así, si dos jugadas
+    empatan (p. ej. la pieza nueva se pierde igual), se queda con la dama, como en la web.
     Un buen orden hace que la poda alfa-beta corte mucho más."""
     def clave(m):
+        k = 10 * VALOR[m.promotion] if m.promotion else 0
         if board.is_capture(m):
             victima = chess.PAWN if board.is_en_passant(m) else board.piece_type_at(m.to_square)
-            return 10 * VALOR[victima] - VALOR[board.piece_type_at(m.from_square)] + 100
-        return 0
+            k += 10 * VALOR[victima] - VALOR[board.piece_type_at(m.from_square)] + 100
+        return k
     return sorted(jugadas, key=clave, reverse=True)
 
 
