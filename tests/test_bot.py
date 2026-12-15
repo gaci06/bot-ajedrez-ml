@@ -81,6 +81,39 @@ class TestBot(unittest.TestCase):
             bot.main(["torneo", "--a", "material", "--b", "azar", "--partidas", "2", "--profundidad", "1", "--max-plies", "40"])
         self.assertIn("2 partidas", buf.getvalue())
 
+    def test_con_tiempo_no_toca_el_tablero_y_respeta_el_limite(self):
+        """Si se corta la búsqueda a mitad, el tablero de la partida tiene que quedar igual."""
+        import time
+
+        import bot
+
+        b = chess.Board("r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3")
+        antes = b.fen(), len(b.move_stack)
+        buscador = bot.Buscador(bot.EvalMaterial(), 20, tiempo=0.2)
+        t0 = time.perf_counter()
+        m, _ = buscador.elegir(b)
+        self.assertLess(time.perf_counter() - t0, 1.0)  # 0,2 s + lo que tarde la profundidad 1
+        self.assertEqual((b.fen(), len(b.move_stack)), antes)
+        self.assertIn(m, b.legal_moves)
+        self.assertGreaterEqual(buscador.alcanzada, 1)
+
+    def test_con_tiempo_en_un_final_busca_mas_hondo(self):
+        """Con pocas piezas, 0,5 s dan para bastante más que la profundidad 2 fija."""
+        import bot
+
+        b = chess.Board("8/8/7K/8/3k1p2/5P2/8/8 w - - 7 59")  # partida 6 del portfolio
+        buscador = bot.Buscador(bot.EvalMaterial(), 20, tiempo=0.5)
+        buscador.elegir(b)
+        self.assertGreaterEqual(buscador.alcanzada, 4)
+
+    def test_con_tiempo_ve_el_mate_en_uno(self):
+        import bot
+
+        b = chess.Board("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1")
+        m, s = bot.Buscador(bot.EvalMaterial(), 20, tiempo=0.5).elegir(b)
+        self.assertEqual(m.uci(), "a1a8")
+        self.assertGreater(s, 9)
+
     def test_elo(self):
         import bot
 

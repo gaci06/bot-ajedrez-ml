@@ -8,6 +8,7 @@ La misma búsqueda puede usar tres evaluaciones, para que la comparación sea ju
 Uso:
     python bot.py torneo --a red --b material --partidas 20 --modelo modelos/espejo_600k
     python bot.py jugar --color blancas --modelo modelos/espejo_600k
+    python bot.py jugar --tiempo 1          # profundización iterativa: 1 s por jugada
 
 La red se ejecuta con numpy, sin TensorFlow (solo cargar TensorFlow tarda segundos). La primera
 vez se exportan los pesos de red.keras a pesos.npz; para eso sí hace falta TensorFlow.
@@ -124,13 +125,32 @@ def ordenar(board: chess.Board, jugadas) -> list:
     return sorted(jugadas, key=clave, reverse=True)
 
 
+class SinTiempo(Exception):
+    """Se lanza dentro de la búsqueda cuando se acaba el tiempo; se descarta esa iteración."""
+
+
 class Buscador:
-    def __init__(self, ev, profundidad: int):
-        self.ev, self.profundidad, self.nodos = ev, profundidad, 0
+    """Negamax con poda alfa-beta.
+
+    Sin `tiempo`: busca siempre a `profundidad` fija (como antes).
+    Con `tiempo` (segundos): profundización iterativa. Busca a 1, 2, 3… hasta agotar el tiempo o llegar
+    a `profundidad`, y se queda con la última profundidad COMPLETA. En el medio juego llega a 2–3; en
+    los finales, con pocas piezas, llega mucho más hondo y ve coronaciones y mates que a 2 no ve.
+    """
+
+    def __init__(self, ev, profundidad: int, tiempo: float | None = None):
+        self.ev, self.profundidad, self.tiempo, self.nodos = ev, profundidad, tiempo, 0
+        self.limite = math.inf
+        self.alcanzada = 0  # última profundidad completa (para mostrarla y guardarla)
+
+    def _reloj(self):
+        if self.nodos & 1023 == 0 and time.perf_counter() > self.limite:
+            raise SinTiempo
 
     def capturas(self, board, alfa, beta, prof):
         """Al llegar al final, seguir solo con capturas hasta que la posición esté tranquila."""
         self.nodos += 1
+        self._reloj()
         if board.is_checkmate():
             return -MATE
         en_jaque = board.is_check()
@@ -155,6 +175,7 @@ class Buscador:
 
     def negamax(self, board, prof, alfa, beta, ply):
         self.nodos += 1
+        self._reloj()
         if board.is_checkmate():
             return -MATE + ply * 0.01  # mejor un mate rápido que uno lento
         if board.is_stalemate() or board.is_insufficient_material() or board.can_claim_fifty_moves() or board.is_repetition(3):
@@ -172,16 +193,40 @@ class Buscador:
                 break  # poda: el rival no permitirá llegar aquí
         return mejor
 
-    def elegir(self, board: chess.Board):
-        self.nodos = 0
+    def _raiz(self, board, prof, primera):
+        jugadas = ordenar(board, board.legal_moves)
+        if primera in jugadas:  # la mejor de la iteración anterior, primero: poda mucho más
+            jugadas.remove(primera)
+            jugadas.insert(0, primera)
         mejor, mejor_s, alfa = None, -math.inf, -math.inf
-        for m in ordenar(board, board.legal_moves):
+        for m in jugadas:
             board.push(m)
-            s = -self.negamax(board, self.profundidad - 1, -math.inf, -alfa, 1)
+            s = -self.negamax(board, prof - 1, -math.inf, -alfa, 1)
             board.pop()
             if s > mejor_s:
                 mejor, mejor_s = m, s
             alfa = max(alfa, s)
+        return mejor, mejor_s
+
+    def elegir(self, board: chess.Board):
+        self.nodos = 0
+        if self.tiempo is None:
+            self.limite = math.inf
+            self.alcanzada = self.profundidad
+            return self._raiz(board, self.profundidad, None)
+        board = board.copy()  # si se corta a mitad, la búsqueda deja jugadas sin deshacer: mejor en una copia
+        self.limite = math.inf
+        mejor, mejor_s = self._raiz(board, 1, None)  # profundidad 1 siempre se completa (sin reloj)
+        self.limite = time.perf_counter() + self.tiempo
+        self.alcanzada = 1
+        for prof in range(2, self.profundidad + 1):
+            if mejor_s >= MATE - 1:  # ya ha encontrado un mate a favor: no hace falta mirar más
+                break
+            try:
+                mejor, mejor_s = self._raiz(board, prof, mejor)
+                self.alcanzada = prof
+            except SinTiempo:
+                break
         return mejor, mejor_s
 
 
@@ -193,6 +238,12 @@ class Azar:
         return self.rng.choice(list(board.legal_moves)), 0.0
 
 
+def prof_y_tiempo(a) -> tuple:
+    """Con --tiempo, la profundidad pasa a ser el máximo de la profundización iterativa."""
+    tiempo = getattr(a, "tiempo", None)
+    return (a.prof_max, tiempo) if tiempo else (a.profundidad, None)
+
+
 def crear(nombre: str, a) -> object:
     if nombre == "azar":
         return Azar(a.semilla)
@@ -202,9 +253,9 @@ def crear(nombre: str, a) -> object:
         if lb.exists():
             import json
             k = json.loads(lb.read_text(encoding="utf-8"))["k"]
-        return Buscador(EvalMaterial(k), a.profundidad)
+        return Buscador(EvalMaterial(k), *prof_y_tiempo(a))
     if nombre == "red":
-        return Buscador(EvalRed(Path(a.modelo)), a.profundidad)
+        return Buscador(EvalRed(Path(a.modelo)), *prof_y_tiempo(a))
     raise SystemExit(f"Jugador desconocido: {nombre}")
 
 
@@ -260,7 +311,8 @@ def torneo(a) -> None:
             print(f"  partida {n:>3}: A con {'blancas' if a_blancas else 'negras '} → {r:<7}"
                   f"  ·  A lleva {pts}/{n}  ·  {(time.time() - t0) / 60:.1f} min", flush=True)
     n = sum(res.values())
-    print(f"\nA = {a.a}, B = {a.b}, profundidad {a.profundidad}, {n} partidas")
+    modo = f"{a.tiempo} s por jugada (máx. prof. {a.prof_max})" if a.tiempo else f"profundidad {a.profundidad}"
+    print(f"\nA = {a.a}, B = {a.b}, {modo}, {n} partidas")
     print(f"  {res['gana A']} victorias de A · {res['tablas']} tablas · {res['gana B']} victorias de B")
     print(f"  A suma {pts}/{n} = {pts / n:.0%}  →  A frente a B: {elo(pts, n)}")
 
@@ -284,7 +336,9 @@ def jugar(a) -> None:
         else:
             t0 = time.time()
             m, s = bot.elegir(b)
-            print(f"El bot juega {b.san(m)}  (su valoración: {s:+.2f}, {bot.nodos} nodos, {time.time() - t0:.1f} s)")
+            prof = getattr(bot, "alcanzada", 0)
+            print(f"El bot juega {b.san(m)}  (su valoración: {s:+.2f}, profundidad {prof}, {bot.nodos} nodos, "
+                  f"{time.time() - t0:.1f} s)")
             b.push(m)
     print("\n" + str(b) + f"\nResultado: {b.result(claim_draw=True)}")
 
@@ -297,6 +351,9 @@ def main(argv=None):
         p.add_argument("--modelo", default="modelos/espejo_600k")
         p.add_argument("--profundidad", type=int, default=2)
         p.add_argument("--semilla", type=int, default=1)
+        p.add_argument("--tiempo", type=float, default=None,
+                       help="segundos por jugada (profundización iterativa); sin esto, profundidad fija")
+        p.add_argument("--prof-max", type=int, default=20, help="tope de profundidad cuando se usa --tiempo")
     t = sub.choices["torneo"]
     t.add_argument("--a", default="red", choices=["red", "material", "azar"])
     t.add_argument("--b", default="material", choices=["red", "material", "azar"])
