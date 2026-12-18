@@ -34,11 +34,14 @@ from pathlib import Path
 import chess
 import chess.engine
 
+from comun import grupo
 from datos import cp_a_prob
 from fen import es_tranquila, material, material_sin_peones
 
 COLUMNAS = ["fen", "turno", "profundidad", "cp_blancas", "mate_blancas", "prob_blancas", "material",
-            "material_sin_peones", "jugada", "tranquila"]
+            "material_sin_peones", "jugada", "tranquila", "grupo_clave"]
+# grupo_clave = "web-<id de la primera partida en la que salió>": comun.cargar reparte por ella y no por el FEN,
+# así una partida entera va a entrenamiento, a validación o a prueba (sus posiciones se parecen mucho entre sí).
 
 
 # ---------- 1. Leer y comprobar ----------
@@ -129,15 +132,17 @@ def reconstruir_ramas(final: list[str], ramas: list[dict] | None, deshacer: int)
 
 def posiciones(partidas: list[dict]) -> dict[str, chess.Board]:
     """Todas las posiciones distintas (FEN de 4 campos, como en datos.py) en las que hay que jugar algo.
-    Las de mate o ahogado no: ahí no hay nada que evaluar."""
+    Las de mate o ahogado no: ahí no hay nada que evaluar. Cada tablero lleva en `partida` el id de la
+    primera partida en la que salió."""
     res = {}
     for p in partidas:
         todas = list(p["tableros"])
         for linea in p["ramas"]:
             todas += reproducir(linea)  # lanza si la rama no es legal; comprobar() ya la ha cogido antes
         for b in todas:
-            if not b.is_game_over():
-                res.setdefault(b.epd(), b)
+            if not b.is_game_over() and b.epd() not in res:
+                b.partida = p["id"]
+                res[b.epd()] = b
     return res
 
 
@@ -161,13 +166,16 @@ def evaluar_stockfish(motor, board: chess.Board, profundidad: int) -> dict:
     return {"fen": fen, "turno": "w" if board.turn else "b", "profundidad": info.get("depth", profundidad),
             "cp_blancas": "" if cp is None else cp, "mate_blancas": "" if mate is None else mate,
             "prob_blancas": f"{prob:.4f}", "material": material(fen), "material_sin_peones": material_sin_peones(fen),
-            "jugada": jugada, "tranquila": int(es_tranquila(fen, jugada))}
+            "jugada": jugada, "tranquila": int(es_tranquila(fen, jugada)), "grupo_clave": f"web-{board.partida}"}
 
 
 def evaluar_todas(pos: dict[str, chess.Board], cache: dict[str, dict], motor_fn, profundidad: int) -> dict[str, dict]:
     nuevas = [f for f in pos if f not in cache]
     print(f"Posiciones: {len(pos)}  ·  ya evaluadas: {len(pos) - len(nuevas)}  ·  para Stockfish: {len(nuevas)}", flush=True)
     res = {f: cache[f] for f in pos if f in cache}
+    for f, fila in res.items():  # evaluadas con una versión anterior, sin la partida
+        if not fila.get("grupo_clave"):
+            fila["grupo_clave"] = f"web-{pos[f].partida}"
     if nuevas:
         motor = motor_fn()
         try:
@@ -214,7 +222,7 @@ def guardar_posiciones(ruta: Path, sf: dict[str, dict], cache: dict[str, dict]) 
         w = csv.DictWriter(fh, fieldnames=COLUMNAS)
         w.writeheader()
         for fila in todas.values():
-            w.writerow({k: fila[k] for k in COLUMNAS})
+            w.writerow({k: fila.get(k, "") for k in COLUMNAS})
 
 
 def guardar_errores(ruta: Path, sf: dict[str, dict], red) -> list[dict]:
@@ -274,6 +282,10 @@ def main(argv=None):
           f"  ·  tranquilas sin mate: {media(tranquilas) * 100:.1f} ({len(tranquilas)})")
     print("  Compáralo con el de la prueba en modelos/<modelo>/resultado.json: si es mucho mayor, la red no conoce")
     print("  el tipo de posiciones que sale contra personas.")
+    clave = {f: sf[f].get("grupo_clave") or f for f in sf}
+    prueba = [e for e in tranquilas if grupo(clave[e["fen"]]) == "prueba"]
+    print(f"  Solo las del grupo de prueba (las que mide entrenar.py --extra), tranquilas sin mate:"
+          f" {media(prueba) * 100:.1f} ({len(prueba)}). Es la cifra a batir al reentrenar con ellas.")
 
     peores = jugadas_del_bot(partidas, sf)
     print("\nJugadas del bot que más perdieron según Stockfish:")

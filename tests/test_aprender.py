@@ -113,5 +113,32 @@ class TestRamas(unittest.TestCase):
             aprender.reconstruir_ramas(["e4", "e5"], [rama], deshacer=1)
 
 
+@unittest.skipUnless(HAY_CHESS, "falta python-chess: pip install chess")
+class TestReparto(unittest.TestCase):
+    def test_una_partida_entera_va_al_mismo_grupo(self):
+        """Si se repartiera por FEN, posiciones casi iguales de la misma partida caerían en entrenamiento y en
+        prueba, y la prueba saldría mejor de lo que es (pasó: 7,8 puntos por FEN frente a 16,0 por partida)."""
+        import csv
+        import gzip
+
+        import aprender
+        from comun import cargar
+
+        jugadas = ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6", "O-O", "Be7", "Re1", "b5", "Bb3", "d6"]
+        p = aprender.comprobar(fila(jugadas, resultado="abandonada", motivo="abandono", id=7))
+        pos = aprender.posiciones([p])
+        self.assertEqual({b.partida for b in pos.values()}, {7})
+        with tempfile.TemporaryDirectory() as d:
+            ruta = Path(d) / "web.csv.gz"
+            with gzip.open(ruta, "wt", newline="", encoding="utf-8") as fh:
+                w = csv.DictWriter(fh, fieldnames=aprender.COLUMNAS)
+                w.writeheader()
+                for f, b in pos.items():
+                    w.writerow({"fen": f, "turno": "w", "profundidad": 10, "cp_blancas": 0, "mate_blancas": "",
+                                "prob_blancas": "0.5", "material": 0, "material_sin_peones": 0, "jugada": "",
+                                "tranquila": 0, "grupo_clave": f"web-{b.partida}"})
+            self.assertEqual(len(set(cargar(ruta)["grupo"])), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

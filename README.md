@@ -105,6 +105,7 @@ python entrenar.py --entrada data/salto20.csv.gz
 - **Cifra a batir** (línea base por material, tranquilas sin mate, salto 20): **MAE 10,2 puntos, MSE 0,0243**. En igualadas: MAE 5,8, MSE 0,0074.
 - **Simetría de colores** (`fen.espejo`): cada posición del entrenamiento se añade también con el tablero girado y los colores cambiados, con objetivo 1 − p. Duplica los datos sin inventar nada. Validación y prueba no se tocan. `--sin-espejo` lo desactiva.
 - Semilla fija (42) para que dos ejecuciones con lo mismo den lo mismo.
+- **Posiciones extra** (`--extra data/web_posiciones.csv.gz --peso-extra 10`): se añaden al entrenamiento contando cada una como 10. La parada temprana sigue mirando solo la validación de `--entrada`, y al final se mide aparte en la prueba de las extra.
 
 ### Resultados
 
@@ -167,7 +168,17 @@ python aprender.py --partidas ../Portfolio/partidas.json --stockfish ruta/a/stoc
 - **Solo partidas legales**: cualquiera puede enviar datos a la web, que solo comprueba el formato. Cada partida se reproduce con python-chess desde la posición inicial; si una jugada no es legal, el mate no es mate, el ganador no cuadra o el bot «valora» jugadas que no son suyas, se descarta.
 - **También lo deshecho**: cada «Deshacer» guarda las jugadas que quitó; yendo hacia atrás desde la partida final se recupera la línea completa de cada una.
 - **La red sola, no la búsqueda**: la valoración guardada en la web es la de la búsqueda minimax. Para saber dónde falla la red, cada posición se le vuelve a pasar sin buscar y se compara con Stockfish.
-- **Salidas**: `data/web_posiciones.csv.gz` (mismo formato que la fase 1, se puede entrenar con él) y `data/web_errores.csv` (red, Stockfish y error por posición, de mayor a menor). Las evaluaciones de Stockfish se reutilizan entre ejecuciones.
+- **Salidas**: `data/web_posiciones.csv.gz` (mismo formato que la fase 1 más `grupo_clave`; se entrena con `entrenar.py --extra`) y `data/web_errores.csv` (red, Stockfish y error por posición, de mayor a menor). Las evaluaciones de Stockfish se reutilizan entre ejecuciones.
+- **Reparto por partida, no por FEN**: las posiciones de una misma partida se parecen mucho. Repartiéndolas por FEN, la jugada 20 caía en prueba y la 19 y la 21 en entrenamiento, y la prueba salía falsamente buena. Con `grupo_clave` cada partida va entera a un grupo.
+
+### Primera prueba (18-12-2026, 26 partidas, Stockfish a profundidad 10, 2 épocas con `salto20`)
+
+| Reparto de las posiciones de la web | Sin `--extra` | Con `--extra`, peso 10 |
+|---|---|---|
+| Por FEN (mal: se cuela la misma partida) | 15,7 | 7,8 |
+| **Por partida** | **15,6** | **16,0** |
+
+MAE en puntos, prueba de la web, tranquilas sin mate (78 y 52 posiciones). En la prueba de Lichess, igual con y sin ellas (9,8). **Con 26 partidas, entrenar con ellas no mejora nada**: la prueba son 2 o 3 partidas y el entrenamiento, unas 750 posiciones entre 190.000. Hace falta mucho más volumen, y partidas con las negras: en 18 de las 20 de la versión actual la persona jugó con blancas.
 
 ## Licencia
 

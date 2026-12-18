@@ -33,7 +33,9 @@ def cargar(ruta: Path) -> dict[str, np.ndarray]:
         "mate": np.array([f["mate_blancas"] != "" for f in filas]),
         "mat": np.array([int(f["material"]) for f in filas]),
         "piezas": np.array([int(f["material_sin_peones"]) for f in filas]),
-        "grupo": np.array([grupo(f["fen"]) for f in filas]),
+        # grupo_clave (opcional): reparte por otra cosa que el FEN. aprender.py pone la partida, para que
+        # posiciones casi iguales de una misma partida no caigan unas en entrenamiento y otras en prueba.
+        "grupo": np.array([grupo(f.get("grupo_clave") or f["fen"]) for f in filas]),
         "tranquila": np.array([f.get("tranquila") == "1" for f in filas]),
     }
 
