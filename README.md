@@ -36,6 +36,7 @@ python -m unittest -v      # pruebas
 | 3. Línea base | `linea_base.py`, `comun.py` | Evaluación solo por material: la cifra que la red tiene que batir | ✅ |
 | 4. Red | `entrenar.py` | Red densa en Keras; MAE/MSE en datos que no ha visto | ✅ |
 | 5. Bot | `bot.py` | Minimax con poda alfa-beta usando la red; partidas contra la línea base | ✅ |
+| 6. Aprender de la web | `aprender.py` | Partidas de la web comprobadas, evaluadas con Stockfish y comparadas con la red | 🟡 falta entrenar con ellas |
 
 ## Fase 1: datos
 
@@ -151,6 +152,22 @@ python bot.py jugar --color blancas
 - Con 20 partidas el intervalo incluía el 0. Con 100 (otras aperturas) ya no: **con la misma búsqueda a profundidad 2, la red juega mejor que contar piezas.**
 - Límites: es Elo relativo a este bot de material, no un Elo de Chess.com o Lichess. El intervalo usa una aproximación normal que no aprovecha las tablas, así que es algo conservador. Con más profundidad, la búsqueda compensa parte de una mala evaluación y la ventaja podría reducirse; no se ha medido.
 - Las tablas contra un jugador al azar indican que, con profundidad 2, el bot gana material pero no sabe dar mate si el mate queda más lejos.
+
+## Fase 6: aprender de las partidas de la web
+
+Las partidas jugadas contra el bot en [gonzalogacimartin.dev/bot/](https://gonzalogacimartin.dev/bot/) se guardan en la base de datos D1 del portfolio (sin datos de quien juega). `aprender.py` las convierte en posiciones evaluadas por Stockfish:
+
+```bash
+# en la carpeta del portfolio
+npx wrangler d1 execute portfolio-bot --remote --json --command "SELECT * FROM partidas" > partidas.json
+# en la del bot (hace falta Stockfish: https://stockfishchess.org/download/)
+python aprender.py --partidas ../Portfolio/partidas.json --stockfish ruta/a/stockfish --profundidad 20
+```
+
+- **Solo partidas legales**: cualquiera puede enviar datos a la web, que solo comprueba el formato. Cada partida se reproduce con python-chess desde la posición inicial; si una jugada no es legal, el mate no es mate, el ganador no cuadra o el bot «valora» jugadas que no son suyas, se descarta.
+- **También lo deshecho**: cada «Deshacer» guarda las jugadas que quitó; yendo hacia atrás desde la partida final se recupera la línea completa de cada una.
+- **La red sola, no la búsqueda**: la valoración guardada en la web es la de la búsqueda minimax. Para saber dónde falla la red, cada posición se le vuelve a pasar sin buscar y se compara con Stockfish.
+- **Salidas**: `data/web_posiciones.csv.gz` (mismo formato que la fase 1, se puede entrenar con él) y `data/web_errores.csv` (red, Stockfish y error por posición, de mayor a menor). Las evaluaciones de Stockfish se reutilizan entre ejecuciones.
 
 ## Licencia
 
