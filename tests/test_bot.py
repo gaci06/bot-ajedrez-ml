@@ -114,6 +114,23 @@ class TestBot(unittest.TestCase):
         self.assertEqual(m.uci(), "a1a8")
         self.assertGreater(s, 9)
 
+    def test_ve_el_mate_en_tres_a_profundidad_4(self):
+        """Hace falta la extensión de jaque: sin ella, un mate en 3 necesita profundidad 5."""
+        import bot
+
+        b = chess.Board("7K/8/8/3q2p1/1p1k1pr1/4n3/8/3q4 b - - 5 128")
+        _, s = bot.Buscador(bot.EvalMaterial(), 4).elegir(b)
+        self.assertGreater(s, bot.MATE - 1)
+
+    def test_rey_solo_vale_mas_en_la_esquina(self):
+        import bot
+
+        centro = bot.puntuar(chess.Board("8/8/8/3k4/8/3K4/8/7R w - - 0 1"), bot.EvalMaterial())
+        esquina = bot.puntuar(chess.Board("k7/8/1K6/8/8/8/8/7R w - - 0 1"), bot.EvalMaterial())
+        self.assertGreater(esquina, centro)
+        self.assertLess(bot.puntuar(chess.Board("8/8/8/3k4/8/3K4/8/7R b - - 0 1"), bot.EvalMaterial()), 0)
+        self.assertIsNone(bot.rey_solo(chess.Board()))
+
     def test_si_empatan_corona_a_dama(self):
         """d1=D y d1=T valen lo mismo (el alfil de g4 se come la pieza nueva y el de c2 recaptura).
         Antes, en la web, el empate lo ganaba la torre por el orden de generación de chess.js."""

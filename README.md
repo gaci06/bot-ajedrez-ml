@@ -38,6 +38,7 @@ python -m unittest -v      # pruebas
 | 5. Bot | `bot.py` | Minimax con poda alfa-beta usando la red; partidas contra la línea base | ✅ |
 | 6. Aprender de la web | `aprender.py` | Partidas de la web comprobadas, evaluadas con Stockfish y comparadas con la red | 🟡 26 partidas son pocas para entrenar; sirvieron para encontrar el fallo de la fase 7 |
 | 7. Valor de las piezas | `generar_material.py` | Posiciones sin una o dos piezas para que la red aprenda cuánto valen | ✅ |
+| 8. Mates | `bot.py` | Extensión de jaque y regla para el rey solo | ✅ |
 
 ## Fase 1: datos
 
@@ -210,6 +211,22 @@ python entrenar.py --entrada data/salto20_600k.csv.gz --extra data/material.csv.
 - La mejora frente a material (+173) y la de la red anterior (+147) tienen intervalos que se solapan: la prueba de que la red nueva es mejor es el duelo directo.
 - La red publicada se entrenó con una primera versión del generador (mismo método, otro barajado): repetir los comandos da una red parecida, no idéntica.
 - Sigue dejándose piezas a veces.
+
+## Fase 8: ver más mates y ganar los finales con el rey solo
+
+La búsqueda calculaba bien (igual que un minimax sin poda en 56 de 56 posiciones), pero a 1 s por jugada fallaba en dos casos. Los dos cambios están en `bot.py` y en el motor de la web:
+
+- **Rey solo** (`rey_solo`): si el rival solo tiene el rey y hay dama, torre o dos piezas menores, la puntuación sube cuanto más lejos del centro esté ese rey y más cerca el propio. No enseña el mate de alfil y caballo, que exige una esquina concreta.
+- **Extensión de jaque**: en jaque se busca una jugada más, con un tope del doble de la profundidad.
+
+| Motor de la web a 1 s | Antes | Después |
+|---|---|---|
+| Torre y rey contra rey, 4 posiciones, defiende Stockfish | 1 mate, 3 tablas | **4 mates** (10–14 jugadas) |
+| Mates en 3 que ve | 8 de 19 | **15 de 19** |
+
+- **La extensión de jaque no demuestra más fuerza.** Contra el mismo motor sin ella: 25 victorias, 16 tablas y 21 derrotas a 0,2 s, y en 777 posiciones reales a 1 s la pérdida media pasa de 1,47 a 1,39 puntos (diferencia −0,08; 95%: de −0,23 a +0,07). Cuesta unas 0,3 jugadas de profundidad a cambio de ver más mates.
+- Torneo de la red contra material, los dos con la búsqueda nueva (profundidad 2, 100 partidas, `--semilla 2`): 55 victorias, 42 tablas, 3 derrotas, +200 Elo (95%: de +128 a +293).
+- Sigue sin ganar dama contra torre.
 
 ## Licencia
 

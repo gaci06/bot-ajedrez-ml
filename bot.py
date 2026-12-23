@@ -108,9 +108,37 @@ def exportar(keras_path: Path, npz_path: Path) -> None:
 
 # ---------- Búsqueda ----------
 
+def rey_solo(board: chess.Board) -> float | None:
+    """Rey solo contra rey con dama, torre o dos piezas menores: de 0,92 a 1 para el bando fuerte, más cuanto
+    más lejos del centro está el rey solo y más cerca tiene al otro rey. La red no sabe que hay que arrinconarlo
+    y ese mate queda demasiado lejos para la búsqueda. Si solo hay peones (o una pieza menor), 0: decide la red.
+    None si ningún bando tiene el rey solo (lo normal) o si solo quedan los reyes. Igual que reySolo en engine.js."""
+    blancas, negras = board.occupied_co[chess.WHITE], board.occupied_co[chess.BLACK]
+    solo_b, solo_n = blancas & (blancas - 1) == 0, negras & (negras - 1) == 0  # una sola pieza: el rey
+    if solo_b == solo_n:
+        return None
+    fuerte = chess.BLACK if solo_b else chess.WHITE
+    mayores = chess.popcount(board.queens | board.rooks)
+    menores = chess.popcount(board.bishops | board.knights)
+    if not mayores and menores < 2:
+        return 0.0
+    material = sum(VALOR[p.piece_type] for p in board.piece_map().values())
+    rf, rs = board.king(fuerte), board.king(not fuerte)
+    f, c = chess.square_rank(rs), chess.square_file(rs)
+    lejos_del_centro = max(3 - f, f - 4) + max(3 - c, c - 4)  # 0 en el centro, 6 en la esquina
+    distancia = abs(chess.square_rank(rf) - f) + abs(chess.square_file(rf) - c)  # entre los reyes, de 2 a 14
+    return 0.92 + 0.0005 * min(material, 39) + 0.04 * lejos_del_centro / 6 + 0.02 * (14 - distancia) / 14
+
+
 def puntuar(board: chess.Board, ev) -> float:
     """De −1 a 1 desde el bando que mueve (negamax necesita siempre el punto de vista de quien juega)."""
+    r = rey_solo(board)
+    if r:
+        fuerte = chess.WHITE if board.occupied_co[chess.BLACK] == board.kings & board.occupied_co[chess.BLACK] else chess.BLACK
+        return r if board.turn == fuerte else -r
     s = 2 * ev(board) - 1
+    if r == 0:
+        s *= 0.9  # solo peones: que coronar valga siempre más
     return s if board.turn == chess.WHITE else -s
 
 
@@ -183,6 +211,9 @@ class Buscador:
             return -MATE + ply * 0.01  # mejor un mate rápido que uno lento
         if board.is_stalemate() or board.is_insufficient_material() or board.can_claim_fifty_moves() or board.is_repetition(3):
             return 0.0
+        # Extensión de jaque: en jaque se busca una jugada más (hay pocas salidas). Con tope, para que no se dispare.
+        if ply < self.tope_jaques and board.is_check():
+            prof += 1
         if prof == 0:
             return self.capturas(board, alfa, beta, PROF_CAPTURAS)
         mejor = -math.inf
@@ -197,6 +228,7 @@ class Buscador:
         return mejor
 
     def _raiz(self, board, prof, primera):
+        self.tope_jaques = 2 * prof
         jugadas = ordenar(board, board.legal_moves)
         if primera in jugadas:  # la mejor de la iteración anterior, primero: poda mucho más
             jugadas.remove(primera)
