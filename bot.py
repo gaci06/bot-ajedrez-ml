@@ -6,8 +6,8 @@ La misma búsqueda puede usar tres evaluaciones, para que la comparación sea ju
   - azar:     juega una jugada legal al azar (no busca)
 
 Uso:
-    python bot.py torneo --a red --b material --partidas 20 --modelo modelos/espejo_600k
-    python bot.py jugar --color blancas --modelo modelos/espejo_600k
+    python bot.py torneo --a red --b material --partidas 20 --modelo modelos/material
+    python bot.py jugar --color blancas --modelo modelos/material
     python bot.py jugar --tiempo 1          # profundización iterativa: 1 s por jugada
 
 La red se ejecuta con numpy, sin TensorFlow (solo cargar TensorFlow tarda segundos). La primera
@@ -351,7 +351,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="orden", required=True)
     for nombre in ("torneo", "jugar"):
         p = sub.add_parser(nombre)
-        p.add_argument("--modelo", default="modelos/espejo_600k")
+        p.add_argument("--modelo", default="modelos/material")
         p.add_argument("--profundidad", type=int, default=2)
         p.add_argument("--semilla", type=int, default=1)
         p.add_argument("--tiempo", type=float, default=None,

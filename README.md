@@ -6,7 +6,7 @@ Es un proyecto para aprender machine learning de principio a fin: datos, anális
 
 ## Jugar contra el bot sin entrenar nada
 
-El repositorio incluye los pesos de la red ya entrenada (`modelos/espejo_600k/pesos.npz`, 0,8 MB). Para jugar o repetir el torneo solo hacen falta numpy y python-chess:
+El repositorio incluye los pesos de la red ya entrenada (`modelos/material/pesos.npz`, 0,8 MB). Para jugar o repetir el torneo solo hacen falta numpy y python-chess:
 
 ```bash
 pip install numpy chess
@@ -36,7 +36,8 @@ python -m unittest -v      # pruebas
 | 3. Línea base | `linea_base.py`, `comun.py` | Evaluación solo por material: la cifra que la red tiene que batir | ✅ |
 | 4. Red | `entrenar.py` | Red densa en Keras; MAE/MSE en datos que no ha visto | ✅ |
 | 5. Bot | `bot.py` | Minimax con poda alfa-beta usando la red; partidas contra la línea base | ✅ |
-| 6. Aprender de la web | `aprender.py` | Partidas de la web comprobadas, evaluadas con Stockfish y comparadas con la red | 🟡 falta entrenar con ellas |
+| 6. Aprender de la web | `aprender.py` | Partidas de la web comprobadas, evaluadas con Stockfish y comparadas con la red | 🟡 26 partidas son pocas para entrenar; sirvieron para encontrar el fallo de la fase 7 |
+| 7. Valor de las piezas | `generar_material.py` | Posiciones sin una o dos piezas para que la red aprenda cuánto valen | ✅ |
 
 ## Fase 1: datos
 
@@ -179,6 +180,36 @@ python aprender.py --partidas ../Portfolio/partidas.json --stockfish ruta/a/stoc
 | **Por partida** | **15,6** | **16,0** |
 
 MAE en puntos, prueba de la web, tranquilas sin mate (78 y 52 posiciones). En la prueba de Lichess, igual con y sin ellas (9,8). **Con 26 partidas, entrenar con ellas no mejora nada**: la prueba son 2 o 3 partidas y el entrenamiento, unas 750 posiciones entre 190.000. Hace falta mucho más volumen, y partidas con las negras: en 18 de las 20 de la versión actual la persona jugó con blancas.
+
+## Fase 7: enseñar a la red cuánto vale una pieza
+
+Al revisar 26 partidas de la web, el bot regalaba piezas en la apertura. La búsqueda veía la captura; el fallo era de la red: sin el caballo negro de b8 en la posición inicial daba 53% a blancas, y Stockfish 89%.
+
+La causa probable son los datos: entre las posiciones de apertura con las que se entrena, solo el 2,5% tienen 3 o más puntos de diferencia de material, y de media valen poco más que una igualada (59% para quien tiene más), porque muchas son sacrificios con compensación.
+
+```bash
+python generar_material.py --entrada data/salto20_600k.csv.gz --stockfish ruta/a/stockfish
+python entrenar.py --entrada data/salto20_600k.csv.gz --extra data/material.csv.gz --peso-extra 1 --salida modelos/material
+```
+
+`generar_material.py` quita 1 pieza al azar (2 en el 20% de los casos) a posiciones tranquilas y las evalúa con Stockfish a profundidad 10: unas 60.000 posiciones. La posición sin pieza cae en el mismo grupo (entrenamiento, validación o prueba) que la original.
+
+| Medida | Red 600k | + material |
+|---|---|---|
+| Prueba de Lichess, tranquilas sin mate (MAE · MSE) | 8,7 · 0,0170 | 8,7 · 0,0169 |
+| Prueba de posiciones sin una o dos piezas (MAE) | 18,6 | **4,9** |
+| Partidas de la web, tranquilas sin mate (MAE, 775 posiciones, no usadas para entrenar) | 11,1 | **7,6** |
+| 777 jugadas del bot en la web a 1 s: errores de 20 puntos o más | 18 | **5** |
+
+| Torneo | Partidas | Resultado de la red nueva | Elo (95%) |
+|---|---|---|---|
+| contra material, profundidad 2, `--semilla 2` | 100 | 48 victorias, 50 tablas, 2 derrotas | +173 (de +102 a +260) |
+| contra la red 600k, profundidad 3 (motor de la web) | 154 | 66 victorias, 69 tablas, 19 derrotas | +110 (de +70 a +152) |
+| contra la red 600k, 0,2 s por jugada (motor de la web) | 56 | 29 victorias, 14 tablas, 13 derrotas | +102 (de +25 a +191) |
+
+- La mejora frente a material (+173) y la de la red anterior (+147) tienen intervalos que se solapan: la prueba de que la red nueva es mejor es el duelo directo.
+- La red publicada se entrenó con una primera versión del generador (mismo método, otro barajado): repetir los comandos da una red parecida, no idéntica.
+- Sigue dejándose piezas a veces.
 
 ## Licencia
 

@@ -245,7 +245,7 @@ def main(argv=None):
     ap.add_argument("--partidas", type=Path, required=True, help="exportación JSON de la tabla partidas")
     ap.add_argument("--stockfish", required=True, help="ruta al ejecutable de Stockfish")
     ap.add_argument("--profundidad", type=int, default=20, help="profundidad de Stockfish (datos.py exige 20 o más)")
-    ap.add_argument("--modelo", type=Path, default=Path("modelos/espejo_600k"))
+    ap.add_argument("--modelo", type=Path, default=Path("modelos/material"))
     ap.add_argument("--version", help="usar solo las partidas de esta versión del bot (p. ej. red-espejo600k-t1)")
     ap.add_argument("--salida", type=Path, default=Path("data/web_posiciones.csv.gz"))
     ap.add_argument("--errores", type=Path, default=Path("data/web_errores.csv"))
