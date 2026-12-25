@@ -1,7 +1,8 @@
 """Adaptador: conecta el bot de ajedrez (../bot.py) con las partidas de Chipzen.
 
-No cambia cómo juega: usa la misma búsqueda y la misma red. Solo traduce los mensajes, reparte el
-reloj y guarda en el log lo que piensa en cada jugada.
+Usa la misma red. Dentro de la imagen la búsqueda es la de rapido.c, unas 60 veces más rápida; sin compilar
+(por ejemplo, en Windows) usa la de bot.py. Traduce los mensajes, reparte el reloj y guarda en el log lo
+que piensa en cada jugada.
 
 motor.py, fen.py y pesos.npz son copias que hace empaquetar.py; no se editan aquí.
 """
@@ -20,9 +21,10 @@ from chipzen import ChessBot
 from chipzen.client import run_bot
 
 import motor
+import rapido
 import reloj
 
-VERSION = "ajedrez-2"
+VERSION = "ajedrez-3"
 PROF_MAX = 20
 
 
@@ -44,14 +46,19 @@ Buscador = reloj.crear_buscador(motor)
 class BotAjedrez(ChessBot):
     def __init__(self):
         self.ev = motor.EvalRed(Path(__file__).resolve().parent)
-        self.buscador = Buscador(self.ev, PROF_MAX)
+        try:
+            self.buscador, self.motor = rapido.BuscadorRapido(self.ev), "c"
+        except OSError:
+            self.buscador, self.motor = Buscador(self.ev, PROF_MAX), "python"
         self.ev(chess.Board())  # primera evaluación antes de conectar: el arranque no gasta reloj
         self.partida = []
 
     def on_match_start(self, match_info):
         super().on_match_start(match_info)
         self.partida = []
-        log("inicio_partida", version=VERSION, reglas=getattr(self.game_config, "rule_set_id", None))
+        if self.motor == "c":
+            self.buscador.nueva_partida()
+        log("inicio_partida", version=VERSION, motor=self.motor, reglas=getattr(self.game_config, "rule_set_id", None))
 
     def choose_move(self, state):
         t0 = time.perf_counter()

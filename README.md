@@ -230,7 +230,7 @@ La búsqueda calculaba bien (igual que un minimax sin poda en 56 de 56 posicione
 
 ## Jugar en Chipzen
 
-`chipzen_ajedrez/` conecta el bot con las partidas de ajedrez de [Chipzen](https://chipzen.ai). Usa la misma búsqueda y la misma red, y reparte el reloj (1 s gratis por jugada y un banco de 60 s para toda la partida).
+`chipzen_ajedrez/` conecta el bot con las partidas de ajedrez de [Chipzen](https://chipzen.ai). Usa la misma red y reparte el reloj (1 s gratis por jugada y un banco de 60 s para toda la partida).
 
 ```
 pip install chipzen-bot
@@ -240,6 +240,8 @@ python chipzen_ajedrez/empaquetar.py mi-bot-v1
 ```
 
 La última orden necesita Docker abierto y crea `chipzen_ajedrez/mi-bot-v1.tar.gz`, que es lo que se sube. El log de cada partida guarda la jugada, la valoración, la profundidad y el tiempo.
+
+La búsqueda de `bot.py` se queda en unos 17.000 nodos por segundo y profundidad 3–4. Para Chipzen, `rapido.c` hace la búsqueda en C con esa misma red: alrededor de 1 millón de nodos por segundo y profundidad 12 en el mismo equipo. Añade tabla de transposición, jugada nula, reducciones y un acumulador que solo recalcula en la primera capa lo que cambia con cada jugada. Se compila al crear la imagen; sin compilar, el bot usa la búsqueda de `bot.py`. La web no cambia.
 
 `chipzen_ajedrez/reloj.py` decide en cada jugada cuánto pensar: usa siempre el segundo gratis, y antes de cada profundidad calcula si le da tiempo a terminarla, y solo gasta banco si cabe o si la mejor jugada acaba de cambiar. También resume en qué se fue el tiempo de una partida:
 

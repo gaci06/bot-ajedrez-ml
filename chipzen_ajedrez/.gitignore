@@ -2,4 +2,5 @@
 motor.py
 fen.py
 pesos.npz
+librapido.so
 *.tar.gz

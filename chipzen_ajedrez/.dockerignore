@@ -2,6 +2,8 @@
 !requirements.txt
 !bot.py
 !reloj.py
+!rapido.py
+!rapido.c
 !motor.py
 !fen.py
 !pesos.npz

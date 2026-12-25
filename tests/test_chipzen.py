@@ -3,8 +3,12 @@
 import contextlib
 import importlib.util
 import io
+import math
 import random
+import shutil
+import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -102,6 +106,59 @@ class TestChipzen(unittest.TestCase):
             else:
                 b.push(rng.choice(list(b.legal_moves)))
         self.assertNotEqual(b.result(claim_draw=True), "1-0")
+
+
+@unittest.skipUnless(sys.platform == "linux" and shutil.which("gcc"), "la búsqueda en C se prueba en Linux con gcc")
+class TestRapido(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cargar("empaquetar", "empaquetar.py").copiar()
+        sys.path.append(str(CARPETA))
+        import motor
+        import rapido
+        cls.motor, cls.rapido = motor, rapido
+        cls.tmp = tempfile.TemporaryDirectory()
+        so = Path(cls.tmp.name) / "librapido.so"
+        subprocess.run(["gcc", "-O3", "-shared", "-fPIC", "-o", so, CARPETA / "rapido.c", "-lm"], check=True)
+        cls.ev = motor.EvalRed(CARPETA)
+        cls.b = rapido.BuscadorRapido(cls.ev, lib=so)
+
+    def test_genera_las_mismas_jugadas_que_las_cifras_conocidas(self):
+        for fen, prof, total in (
+            (chess.STARTING_FEN, 4, 197281),
+            ("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1", 3, 97862),
+            ("8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1", 5, 674624),
+            ("r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1", 4, 422333),
+        ):
+            self.assertEqual(self.b.lib.perft(fen.encode(), prof), total)
+
+    def test_valora_igual_que_bot_py(self):
+        rng = random.Random(1)
+        for _ in range(20):
+            b = chess.Board()
+            while not b.is_game_over() and b.ply() < 150:
+                b.push(rng.choice(list(b.legal_moves)))
+                v = 2 / (1 + math.exp(-self.b.lib.evaluar_fen(b.fen().encode()) / 270)) - 1
+                self.assertAlmostEqual(v, self.motor.puntuar(b, self.ev), delta=0.01)
+
+    def test_mates_y_tiempo(self):
+        for fen in ("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", "r5k1/8/8/8/8/8/5PPP/6K1 b - - 0 1"):
+            b = chess.Board(fen)
+            m, v = self.b.pensar(b, 200, 200)
+            b.push(m)
+            self.assertTrue(b.is_checkmate())
+            self.assertGreater(v, 9)
+        t0 = time.perf_counter()
+        self.b.pensar(chess.Board(), 300, 300)
+        self.assertLess(time.perf_counter() - t0, 0.4)
+
+    def test_ganando_evita_la_repeticion(self):
+        b = chess.Board("6k1/5ppp/8/8/8/8/5PPP/Q5K1 w - - 0 1")
+        for u in ("a1b1", "g8f8", "b1a1", "f8g8", "a1b1", "g8f8"):
+            b.push_uci(u)
+        m, _ = self.b.pensar(b, 100, 100)
+        b.push(m)
+        self.assertFalse(b.can_claim_threefold_repetition())
 
 
 if __name__ == "__main__":
