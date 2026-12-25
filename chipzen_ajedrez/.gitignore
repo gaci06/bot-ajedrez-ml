@@ -1,0 +1,5 @@
+# Copias que hace empaquetar.py y la imagen para subir
+motor.py
+fen.py
+pesos.npz
+*.tar.gz

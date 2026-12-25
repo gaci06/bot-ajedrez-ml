@@ -228,6 +228,25 @@ La búsqueda calculaba bien (igual que un minimax sin poda en 56 de 56 posicione
 - Torneo de la red contra material, los dos con la búsqueda nueva (profundidad 2, 100 partidas, `--semilla 2`): 55 victorias, 42 tablas, 3 derrotas, +200 Elo (95%: de +128 a +293).
 - Sigue sin ganar dama contra torre.
 
+## Jugar en Chipzen
+
+`chipzen_ajedrez/` conecta el bot con las partidas de ajedrez de [Chipzen](https://chipzen.ai). Usa la misma búsqueda y la misma red, y reparte el reloj (1 s gratis por jugada y un banco de 60 s para toda la partida).
+
+```
+pip install chipzen-bot
+python chipzen_ajedrez/empaquetar.py --solo-copiar
+chipzen-sdk validate chipzen_ajedrez
+python chipzen_ajedrez/empaquetar.py mi-bot-v1
+```
+
+La última orden necesita Docker abierto y crea `chipzen_ajedrez/mi-bot-v1.tar.gz`, que es lo que se sube. El log de cada partida guarda la jugada, la valoración, la profundidad y el tiempo.
+
+`chipzen_ajedrez/reloj.py` decide en cada jugada cuánto pensar: usa siempre el segundo gratis, y antes de cada profundidad calcula si le da tiempo a terminarla, y solo gasta banco si cabe o si la mejor jugada acaba de cambiar. También resume en qué se fue el tiempo de una partida:
+
+```
+python chipzen_ajedrez/reloj.py partida.log
+```
+
 ## Licencia
 
 GPL-3.0 (ver `LICENSE`), la misma que python-chess, que el bot usa para las reglas del ajedrez.
