@@ -24,7 +24,7 @@ import motor
 import rapido
 import reloj
 
-VERSION = "ajedrez-3"
+VERSION = "ajedrez-4"
 PROF_MAX = 20
 
 

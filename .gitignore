@@ -9,6 +9,10 @@ modelos/espejo_600k/*
 modelos/material/*
 !modelos/material/pesos.npz
 !modelos/material/resultado.json
+!modelos/partidas/
+modelos/partidas/*
+!modelos/partidas/pesos.npz
+!modelos/partidas/resultado.json
 __pycache__/
 *.pyc
 .venv/

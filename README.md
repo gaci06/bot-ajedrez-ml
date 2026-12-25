@@ -228,6 +228,24 @@ La búsqueda calculaba bien (igual que un minimax sin poda en 56 de 56 posicione
 - Torneo de la red contra material, los dos con la búsqueda nueva (profundidad 2, 100 partidas, `--semilla 2`): 55 victorias, 42 tablas, 3 derrotas, +200 Elo (95%: de +128 a +293).
 - Sigue sin ganar dama contra torre.
 
+## Fase 9: aprender de partidas enteras
+
+En dos partidas en Chipzen, el bot creía estar igualado cuando ya iba perdiendo. Con la búsqueda en C ya veía lejos: fallaba la red, que se queda corta cuando un bando tiene ventaja (donde Stockfish da un 72% de media, ella daba un 60%).
+
+```bash
+python generar_partidas.py --stockfish ruta/a/stockfish --minutos 112 --semillas data/salto20_600k.csv.gz --semilla 1 --salida data/partidas_1.csv
+python entrenar_rapido.py --lichess data/salto20_600k.csv.gz --material data/material.csv.gz --partidas data/partidas_1.csv.gz data/partidas_2.csv.gz --epocas 20 --salida modelos/partidas
+```
+
+`generar_partidas.py` hace que Stockfish juegue contra sí mismo (5.000 nodos por jugada, un 12% de jugadas al azar) y guarda las posiciones tranquilas: 1,16 millones en dos tandas. `entrenar_rapido.py` entrena la misma red, con PyTorch y sin guardar los ceros de la entrada: unos 12 s por época en 2 procesadores.
+
+| MAE en puntos | Red anterior | Red nueva |
+|---|---|---|
+| Prueba de Lichess, tranquilas sin mate | 8,7 | **8,1** |
+| Las dos partidas de Chipzen (157 posiciones, no usadas para entrenar) | 18,5 | **9,2** |
+
+Duelo directo con la búsqueda en C, 80 ms por jugada, 96 partidas: 63 victorias, 9 tablas, 24 derrotas, +150 Elo (95%: de +83 a +229). Esta red es la que se usa en Chipzen; la web y `bot.py` siguen con `modelos/material`.
+
 ## Jugar en Chipzen
 
 `chipzen_ajedrez/` conecta el bot con las partidas de ajedrez de [Chipzen](https://chipzen.ai). Usa la misma red y reparte el reloj (1 s gratis por jugada y un banco de 60 s para toda la partida).

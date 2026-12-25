@@ -26,7 +26,7 @@ def sin_exportar(codigo):
     return "".join(lineas[:f.lineno - 1] + lineas[f.end_lineno:])
 
 
-def copiar(modelo="modelos/material"):
+def copiar(modelo="modelos/partidas"):
     motor = sin_exportar((RAIZ / "bot.py").read_text(encoding="utf-8"))
     (AQUI / "motor.py").write_text(motor, encoding="utf-8")
     shutil.copyfile(RAIZ / "fen.py", AQUI / "fen.py")
@@ -36,7 +36,7 @@ def copiar(modelo="modelos/material"):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("nombre", nargs="?", help="nombre de la imagen y del archivo, en minúsculas")
-    ap.add_argument("--modelo", default="modelos/material")
+    ap.add_argument("--modelo", default="modelos/partidas")
     ap.add_argument("--solo-copiar", action="store_true")
     a = ap.parse_args()
     if not a.solo_copiar and not a.nombre:
