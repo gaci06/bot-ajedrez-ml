@@ -139,7 +139,8 @@ class TestRapido(unittest.TestCase):
             while not b.is_game_over() and b.ply() < 150:
                 b.push(rng.choice(list(b.legal_moves)))
                 v = 2 / (1 + math.exp(-self.b.lib.evaluar_fen(b.fen().encode()) / 270)) - 1
-                self.assertAlmostEqual(v, self.motor.puntuar(b, self.ev), delta=0.01)
+                self.assertAlmostEqual(v, self.motor.puntuar(b, self.ev), delta=0.03)  # redondeo a enteros
+                self.assertLess(self.b.lib.dif_avx2(b.fen().encode()), 0.001)
 
     def test_mates_y_tiempo(self):
         for fen in ("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", "r5k1/8/8/8/8/8/5PPP/6K1 b - - 0 1"):

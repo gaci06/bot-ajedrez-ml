@@ -19,12 +19,14 @@ class BuscadorRapido:
         self.lib = ctypes.CDLL(str(lib or Path(__file__).resolve().parent / "librapido.so"))
         self.lib.pensar.argtypes = [ctypes.c_char_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_double, ctypes.c_double,
                                     ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p]
-        self.lib.error_acumulador.restype = ctypes.c_float
+        self.lib.dif_avx2.restype = ctypes.c_float
         self.lib.perft.restype = ctypes.c_long
         pesos = [np.ascontiguousarray(x, dtype=np.float32) for par in zip(ev.W, ev.b) for x in par]
-        if [p.shape for p in pesos] != [(773, 256), (256,), (256, 64), (64,), (64, 1), (1,)]:
-            raise ValueError("rapido.c está hecho para una red de 773-256-64-1")
-        self.lib.iniciar(*(p.ctypes.data_as(ctypes.c_void_p) for p in pesos))
+        if [p.shape for p in pesos] != [(773, 256), (256,), (256, 32), (32,), (32, 1), (1,)]:
+            raise ValueError("rapido.c está hecho para una red de 773-256-32-1")
+        if self.lib.iniciar(*(p.ctypes.data_as(ctypes.c_void_p) for p in pesos)):
+            raise ValueError("algún peso de la red no cabe en 16 bits")
+        self.avx2 = bool(self.lib.con_avx2())  # si es False, el procesador obliga a usar el cálculo lento
         self.prof_max, self.factor = prof_max, ctypes.c_double(FACTOR)
         self.alcanzada = self.nodos = self.extra = 0
 

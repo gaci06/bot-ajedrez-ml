@@ -1,0 +1,103 @@
+{
+  "argumentos": {
+    "lichess": "data/salto20_600k.csv.gz",
+    "material": "data/material.csv.gz",
+    "partidas": [
+      "data/partidas_1.csv.gz",
+      "data/partidas_2.csv.gz"
+    ],
+    "epocas": 20,
+    "lote": 2048,
+    "lr": 0.002,
+    "capa2": 32,
+    "l1": 0.002,
+    "semilla": 1
+  },
+  "historial": [
+    {
+      "epoca": 4,
+      "mse_entrenamiento": 0.0071,
+      "lichess": {
+        "mae": 8.85,
+        "mse": 0.01685
+      },
+      "material": {
+        "mae": 4.03,
+        "mse": 0.00349
+      },
+      "partidas": {
+        "mae": 5.17,
+        "mse": 0.00623
+      },
+      "activas": 124
+    },
+    {
+      "epoca": 8,
+      "mse_entrenamiento": 0.0059,
+      "lichess": {
+        "mae": 9.07,
+        "mse": 0.0167
+      },
+      "material": {
+        "mae": 3.71,
+        "mse": 0.00331
+      },
+      "partidas": {
+        "mae": 5.22,
+        "mse": 0.00634
+      },
+      "activas": 109
+    },
+    {
+      "epoca": 12,
+      "mse_entrenamiento": 0.0052,
+      "lichess": {
+        "mae": 8.36,
+        "mse": 0.01573
+      },
+      "material": {
+        "mae": 3.29,
+        "mse": 0.00288
+      },
+      "partidas": {
+        "mae": 4.94,
+        "mse": 0.00597
+      },
+      "activas": 105
+    },
+    {
+      "epoca": 16,
+      "mse_entrenamiento": 0.0047,
+      "lichess": {
+        "mae": 8.3,
+        "mse": 0.01569
+      },
+      "material": {
+        "mae": 3.14,
+        "mse": 0.00276
+      },
+      "partidas": {
+        "mae": 4.84,
+        "mse": 0.00583
+      },
+      "activas": 103
+    },
+    {
+      "epoca": 20,
+      "mse_entrenamiento": 0.0044,
+      "lichess": {
+        "mae": 8.26,
+        "mse": 0.0157
+      },
+      "material": {
+        "mae": 3.11,
+        "mse": 0.00275
+      },
+      "partidas": {
+        "mae": 4.83,
+        "mse": 0.00583
+      },
+      "activas": 103
+    }
+  ]
+}

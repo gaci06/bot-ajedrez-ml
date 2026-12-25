@@ -1,11 +1,14 @@
-"""Entrena la misma red que entrenar.py (773-256-64-1) con muchas más posiciones y en menos tiempo.
+"""Entrena una red como la de entrenar.py (773-256-32-1) con muchas más posiciones y en menos tiempo.
 
 De las 773 entradas solo unas 30 valen 1, así que se guardan los números de esas entradas y no los ceros:
 ocupa unas 10 veces menos y no hace falta GPU. Usa PyTorch (pip install torch). El resultado es un
 pesos.npz como el de siempre, que leen bot.py y rapido.c.
 
+Para que el bot calcule más rápido, la segunda capa tiene 32 neuronas (--capa2; rapido.c espera ese número) y
+--l1 penaliza tener muchas neuronas activas en la primera, porque solo cuestan tiempo las que no valen 0.
+
     python entrenar_rapido.py --lichess data/salto20_600k.csv.gz --material data/material.csv.gz \\
-        --partidas data/partidas_1.csv.gz data/partidas_2.csv.gz --salida modelos/partidas
+        --partidas data/partidas_1.csv.gz data/partidas_2.csv.gz --salida modelos/rapida
 """
 
 import argparse
@@ -85,6 +88,8 @@ def main():
     ap.add_argument("--epocas", type=int, default=25)
     ap.add_argument("--lote", type=int, default=2048)
     ap.add_argument("--lr", type=float, default=2e-3)
+    ap.add_argument("--capa2", type=int, default=32)
+    ap.add_argument("--l1", type=float, default=2e-3)
     ap.add_argument("--semilla", type=int, default=42)
     ap.add_argument("--salida", type=Path, required=True)
     a = ap.parse_args()
@@ -123,11 +128,11 @@ def main():
             torch.nn.init.uniform_(self.w0.weight, -0.08, 0.08)
             self.w0.weight.data[VACIA] = 0
             self.b0 = torch.nn.Parameter(torch.full((256,), 0.1))
-            self.l1, self.l2 = torch.nn.Linear(256, 64), torch.nn.Linear(64, 1)
+            self.l1, self.l2 = torch.nn.Linear(256, a.capa2), torch.nn.Linear(a.capa2, 1)
 
         def forward(self, x):
             h = torch.relu(self.w0(x) + self.b0)
-            return self.l2(torch.relu(self.l1(h))).squeeze(1)
+            return self.l2(torch.relu(self.l1(h))).squeeze(1), h
 
     red = Red()
     opt = torch.optim.AdamW(red.parameters(), lr=a.lr, weight_decay=1e-3)
@@ -140,7 +145,7 @@ def main():
         red.eval()
         with torch.no_grad():
             for n, (Z, q) in prueba.items():
-                p = np.concatenate([torch.sigmoid(red(torch.from_numpy(Z[i:i + 8192]).int())).numpy()
+                p = np.concatenate([torch.sigmoid(red(torch.from_numpy(Z[i:i + 8192]).int())[0]).numpy()
                                     for i in range(0, len(Z), 8192)])
                 r[n] = {"n": len(q), "mae": float(abs(p - q).mean() * 100), "mse": float(((p - q) ** 2).mean()),
                         "corr": float(np.corrcoef(p, q)[0, 1])}
@@ -152,9 +157,10 @@ def main():
         t0, orden, suma, n = time.time(), torch.from_numpy(rng.permutation(len(y))), 0.0, 0
         for i in range(0, len(y) - a.lote + 1, a.lote):
             j = orden[i:i + a.lote]
-            perdida = ((torch.sigmoid(red(Xt[j].int())) - yt[j]) ** 2).mean()
+            salida, h = red(Xt[j].int())
+            perdida = ((torch.sigmoid(salida) - yt[j]) ** 2).mean()
             opt.zero_grad()
-            perdida.backward()
+            (perdida + a.l1 * h.mean()).backward()
             opt.step()
             plan.step()
             suma += perdida.item(); n += 1

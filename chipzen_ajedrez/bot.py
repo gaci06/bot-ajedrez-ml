@@ -24,7 +24,7 @@ import motor
 import rapido
 import reloj
 
-VERSION = "ajedrez-4"
+VERSION = "ajedrez-5"
 PROF_MAX = 20
 
 
@@ -58,7 +58,7 @@ class BotAjedrez(ChessBot):
         self.partida = []
         if self.motor == "c":
             self.buscador.nueva_partida()
-        log("inicio_partida", version=VERSION, motor=self.motor, reglas=getattr(self.game_config, "rule_set_id", None))
+        log("inicio_partida", version=VERSION, motor=self.motor, avx2=getattr(self.buscador, "avx2", False), reglas=getattr(self.game_config, "rule_set_id", None))
 
     def choose_move(self, state):
         t0 = time.perf_counter()

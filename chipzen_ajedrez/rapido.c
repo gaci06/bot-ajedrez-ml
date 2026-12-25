@@ -23,7 +23,7 @@ enum { P, N, B, R, Q, K };
 #define MAXPLY 96
 #define ESCALA 270.0f /* puntos por unidad de logit: 100 es más o menos un peón */
 #define OCULTA 256
-#define SEG 64
+#define SEG 32
 #define BIT(s) (1ULL << (s))
 #define LSB(b) __builtin_ctzll(b)
 #define MSB(b) (63 - __builtin_clzll(b))
@@ -40,28 +40,91 @@ typedef struct {
     int turno, enroque, ep, medio; /* turno 0 blancas; enroque KQkq = 1 2 4 8 */
 } Pos;
 
-/* ---------- Red ---------- */
-static float W0[773][OCULTA] __attribute__((aligned(32))), b0[OCULTA] __attribute__((aligned(32)));
-static float W1[OCULTA][SEG] __attribute__((aligned(32))), b1[SEG] __attribute__((aligned(32)));
+/* ---------- Red ----------
+ * Con enteros de 16 bits: caben el doble de números por instrucción que con float. Cada peso se guarda
+ * multiplicado por EA o EB y redondeado. En la segunda capa solo cuentan las neuronas activas, de dos en
+ * dos, que es como multiplica la instrucción madd. */
+#define EA 512.0f
+#define EB 2048.0f
+typedef int16_t Acc;
+static int16_t W0[773][OCULTA] __attribute__((aligned(32))), b0[OCULTA] __attribute__((aligned(32)));
+static int16_t W1[OCULTA + 1][SEG] __attribute__((aligned(32))); /* la fila extra, a cero, completa la última pareja */
+static int32_t b1[SEG] __attribute__((aligned(32)));
 static float W2[SEG] __attribute__((aligned(32))), b2;
-static float acc[MAXPLY + 8][OCULTA] __attribute__((aligned(32)));
+static Acc acc[MAXPLY + 8][OCULTA] __attribute__((aligned(32)));
 
-MULTI static void sumar(float *d, const float *o, const int *mas, int nm, const int *menos, int nn) {
-    if (d != o) memcpy(d, o, sizeof(float) * OCULTA);
-    for (int k = 0; k < nm; k++) { const float *w = W0[mas[k]]; for (int i = 0; i < OCULTA; i++) d[i] += w[i]; }
-    for (int k = 0; k < nn; k++) { const float *w = W0[menos[k]]; for (int i = 0; i < OCULTA; i++) d[i] -= w[i]; }
+MULTI static void sumar(Acc *d, const Acc *o, const int *mas, int nm, const int *menos, int nn) {
+    int16_t t[OCULTA] __attribute__((aligned(32)));
+    memcpy(t, o, sizeof t);
+    for (int k = 0; k < nm; k++) { const int16_t *w = W0[mas[k]]; for (int i = 0; i < OCULTA; i++) t[i] += w[i]; }
+    for (int k = 0; k < nn; k++) { const int16_t *w = W0[menos[k]]; for (int i = 0; i < OCULTA; i++) t[i] -= w[i]; }
+    memcpy(d, t, sizeof t);
 }
 
-MULTI static float salida(const float *restrict a) { /* logit de que ganen blancas */
-    float h[SEG] __attribute__((aligned(32)));
+static int activas(const Acc *a, int *l) {
+    int n = 0;
+    for (int i = 0; i < OCULTA; i++) { l[n] = i; n += a[i] > 0; }
+    return n;
+}
+
+static float final(const int32_t *h) {
+    float s = 0;
+    for (int j = 0; j < SEG; j++) s += (h[j] > 0 ? h[j] : 0) * W2[j];
+    return b2 + s / (EA * EB);
+}
+
+static float salida_general(const Acc *a) { /* logit de que ganen blancas */
+    int l[OCULTA + 1], n = activas(a, l);
+    int32_t h[SEG];
     memcpy(h, b1, sizeof h);
-    for (int i = 0; i < OCULTA; i++) {
-        float x = a[i];
-        if (x > 0) for (int j = 0; j < SEG; j++) h[j] += x * W1[i][j];
+    for (int k = 0; k < n; k++) for (int j = 0; j < SEG; j++) h[j] += a[l[k]] * W1[l[k]][j];
+    return final(h);
+}
+
+#if defined(__x86_64__)
+#include <immintrin.h>
+__attribute__((target("avx2,fma"))) static float salida_avx2(const Acc *a) {
+    int l[OCULTA + 2], n = 0;
+    for (int i = 0; i < OCULTA; i += 16) {
+        __m256i c = _mm256_cmpgt_epi16(_mm256_load_si256((const __m256i *)(a + i)), _mm256_setzero_si256());
+        unsigned m = _mm256_movemask_epi8(_mm256_packs_epi16(c, _mm256_setzero_si256()));
+        for (m = (m & 0xff) | (m >> 8 & 0xff00); m; m &= m - 1) l[n++] = i + __builtin_ctz(m);
     }
-    float s = b2;
-    for (int j = 0; j < SEG; j++) if (h[j] > 0) s += h[j] * W2[j];
-    return s;
+    if (n & 1) l[n++] = OCULTA;
+    __m256 s = _mm256_setzero_ps();
+    for (int j = 0; j < SEG; j += 32) { /* 32 salidas a la vez, sin salir de los registros */
+        __m256i x0 = _mm256_setzero_si256(), x1 = x0, x2 = x0, x3 = x0;
+        for (int k = 0; k < n; k += 2) {
+            const int16_t *u = W1[l[k]] + j, *v = W1[l[k + 1]] + j;
+            uint32_t par = (uint16_t)a[l[k]] | (uint32_t)(uint16_t)(l[k + 1] < OCULTA ? a[l[k + 1]] : 0) << 16;
+            __m256i q = _mm256_set1_epi32((int)par), u0 = _mm256_load_si256((const __m256i *)u), v0 = _mm256_load_si256((const __m256i *)v),
+                    u1 = _mm256_load_si256((const __m256i *)(u + 16)), v1 = _mm256_load_si256((const __m256i *)(v + 16));
+            x0 = _mm256_add_epi32(x0, _mm256_madd_epi16(q, _mm256_unpacklo_epi16(u0, v0)));
+            x1 = _mm256_add_epi32(x1, _mm256_madd_epi16(q, _mm256_unpackhi_epi16(u0, v0)));
+            x2 = _mm256_add_epi32(x2, _mm256_madd_epi16(q, _mm256_unpacklo_epi16(u1, v1)));
+            x3 = _mm256_add_epi32(x3, _mm256_madd_epi16(q, _mm256_unpackhi_epi16(u1, v1)));
+        }
+        __m256i h[4] = {_mm256_permute2x128_si256(x0, x1, 0x20), _mm256_permute2x128_si256(x0, x1, 0x31), /* deshacer el orden de unpack */
+                        _mm256_permute2x128_si256(x2, x3, 0x20), _mm256_permute2x128_si256(x2, x3, 0x31)};
+        for (int k = 0; k < 4; k++) {
+            __m256i t = _mm256_max_epi32(_mm256_add_epi32(h[k], _mm256_load_si256((const __m256i *)(b1 + j + 8 * k))), _mm256_setzero_si256());
+            s = _mm256_fmadd_ps(_mm256_cvtepi32_ps(t), _mm256_load_ps(W2 + j + 8 * k), s);
+        }
+    }
+    float r[8];
+    _mm256_storeu_ps(r, s);
+    return b2 + (r[0] + r[1] + r[2] + r[3] + r[4] + r[5] + r[6] + r[7]) / (EA * EB);
+}
+static int hay_avx2;
+static inline float salida(const Acc *a) { return hay_avx2 ? salida_avx2(a) : salida_general(a); }
+#else
+static inline float salida(const Acc *a) { return salida_general(a); }
+#endif
+
+static int cuantizar(int16_t *d, const float *o, int n, float e) { /* devuelve cuántos no caben */
+    int mal = 0;
+    for (int i = 0; i < n; i++) { float x = roundf(o[i] * e); if (fabsf(x) > 32767) mal++; d[i] = (int16_t)x; }
+    return mal;
 }
 
 /* ---------- Tablas de ataques ---------- */
@@ -157,7 +220,7 @@ static inline void poner(Pos *p, int x, int s) { p->bb[x] ^= BIT(s); p->occ[x / 
 static int pierde_enroque(int s) { return s == 4 ? 3 : s == 60 ? 12 : s == 7 ? 1 : s == 0 ? 2 : s == 63 ? 4 : s == 56 ? 8 : 0; }
 
 /* Hace la jugada en q. Devuelve 0 si deja el rey en jaque. Si a no es NULL, actualiza el acumulador. */
-static int jugar(const Pos *p, Pos *q, int m, const float *a, float *b) {
+static int jugar(const Pos *p, Pos *q, int m, const Acc *a, Acc *b) {
     int de = DE(m), a_ = A(m), pr = PROM(m), t = p->turno, x = p->c[de], cap = p->c[a_], mas[6], nm = 0, menos[8], nn = 0;
     *q = *p;
     if (p->ep >= 0) q->clave ^= z_ep[p->ep & 7];
@@ -214,7 +277,7 @@ static void leer_fen(Pos *p, const char *f) {
     p->clave ^= z_enr[p->enroque] ^ (p->turno ? z_turno : 0) ^ (p->ep >= 0 ? z_ep[p->ep & 7] : 0);
 }
 
-static void acumular(const Pos *p, float *a) {
+static void acumular(const Pos *p, Acc *a) {
     int l[40], n = 0;
     for (int s = 0; s < 64; s++) if (p->c[s] >= 0) l[n++] = p->c[s] * 64 + s;
     if (!p->turno) l[n++] = 768;
@@ -240,7 +303,7 @@ static int rey_solo(const Pos *p, float *v) { /* 0 nada, 1 mate elemental (v des
     return 1;
 }
 
-static int evaluar(const Pos *p, const float *a) {
+static int evaluar(const Pos *p, const Acc *a) {
     float v, cp;
     int r = rey_solo(p, &v);
     if (r == 1) cp = a_puntos(v);
@@ -449,11 +512,16 @@ static int buscar(const Pos *p, int prof, int alfa, int beta, int ply, int nula)
 }
 
 /* ---------- Lo que llama rapido.py ---------- */
-void iniciar(const float *w0, const float *B0, const float *w1, const float *B1, const float *w2, const float *B2) {
+int iniciar(const float *w0, const float *B0, const float *w1, const float *B1, const float *w2, const float *B2) {
     if (!z_turno) tablas();
-    memcpy(W0, w0, sizeof W0); memcpy(b0, B0, sizeof b0); memcpy(W1, w1, sizeof W1); memcpy(b1, B1, sizeof b1);
+    int mal = cuantizar(W0[0], w0, 773 * OCULTA, EA) + cuantizar(b0, B0, OCULTA, EA) + cuantizar(W1[0], w1, OCULTA * SEG, EB);
+    for (int j = 0; j < SEG; j++) b1[j] = (int32_t)roundf(B1[j] * EA * EB);
     memcpy(W2, w2, sizeof W2); b2 = *B2;
+#if defined(__x86_64__)
+    hay_avx2 = __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
+#endif
     if (!tt) tt = calloc(TT_N, sizeof(Tt));
+    return mal;
 }
 void nueva_partida(void) { memset(tt, 0, sizeof(Tt) * TT_N); memset(hist, 0, sizeof hist); }
 
@@ -494,16 +562,25 @@ int pensar(const char *fen, const uint16_t *js, int n, double gratis_ms, double 
     return mejor;
 }
 
+int con_avx2(void) {
+#if defined(__x86_64__)
+    return hay_avx2;
+#else
+    return 0;
+#endif
+}
+
 /* Para las pruebas */
 int evaluar_fen(const char *fen) { Pos p; leer_fen(&p, fen); acumular(&p, acc[0]); return evaluar(&p, acc[0]); }
-float error_acumulador(const char *fen, const uint16_t *js, int n) {
-    static float x[OCULTA] __attribute__((aligned(32))), y[OCULTA] __attribute__((aligned(32)));
+int error_acumulador(const char *fen, const uint16_t *js, int n) {
+    static Acc x[OCULTA] __attribute__((aligned(32))), y[OCULTA] __attribute__((aligned(32)));
     Pos p, q; leer_fen(&p, fen); acumular(&p, x);
     for (int i = 0; i < n; i++) { jugar(&p, &q, js[i], x, y); memcpy(x, y, sizeof x); p = q; }
     acumular(&p, y);
-    float e = 0; for (int i = 0; i < OCULTA; i++) if (fabsf(x[i] - y[i]) > e) e = fabsf(x[i] - y[i]);
+    int e = 0; for (int i = 0; i < OCULTA; i++) if (abs(x[i] - y[i]) > e) e = abs(x[i] - y[i]);
     return e;
 }
+float dif_avx2(const char *fen) { Pos p; leer_fen(&p, fen); acumular(&p, acc[0]); return fabsf(salida(acc[0]) - salida_general(acc[0])); }
 static long contar(const Pos *p, int d) {
     int l[256], n = generar(p, l, 0); long t = 0; Pos q;
     for (int i = 0; i < n; i++) if (jugar(p, &q, l[i], NULL, NULL)) t += d > 1 ? contar(&q, d - 1) : 1;

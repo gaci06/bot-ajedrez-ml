@@ -1,7 +1,7 @@
 """Prepara la imagen de Docker que se sube a Chipzen.
 
     python chipzen_ajedrez/empaquetar.py --solo-copiar   # copia el motor y la red a esta carpeta
-    python chipzen_ajedrez/empaquetar.py mi-bot-v1       # además crea mi-bot-v1.tar.gz (Docker abierto)
+    python chipzen_ajedrez/empaquetar.py mi-bot-v1       # además crea imagenes/mi-bot-v1.tar.gz (Docker abierto)
 
 Copia siempre de nuevo, para que la imagen no lleve un motor o una red antiguos. Comprime desde
 Python porque PowerShell estropea el archivo al usar `docker save | gzip`.
@@ -26,7 +26,7 @@ def sin_exportar(codigo):
     return "".join(lineas[:f.lineno - 1] + lineas[f.end_lineno:])
 
 
-def copiar(modelo="modelos/partidas"):
+def copiar(modelo="modelos/rapida"):
     motor = sin_exportar((RAIZ / "bot.py").read_text(encoding="utf-8"))
     (AQUI / "motor.py").write_text(motor, encoding="utf-8")
     shutil.copyfile(RAIZ / "fen.py", AQUI / "fen.py")
@@ -36,7 +36,7 @@ def copiar(modelo="modelos/partidas"):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("nombre", nargs="?", help="nombre de la imagen y del archivo, en minúsculas")
-    ap.add_argument("--modelo", default="modelos/partidas")
+    ap.add_argument("--modelo", default="modelos/rapida")
     ap.add_argument("--solo-copiar", action="store_true")
     a = ap.parse_args()
     if not a.solo_copiar and not a.nombre:
@@ -51,7 +51,10 @@ def main():
         raise SystemExit("No encuentro Docker. Instala o abre Docker Desktop y repite.") from None
     except subprocess.CalledProcessError:
         raise SystemExit("docker build ha fallado: el motivo está justo encima. ¿Está abierto Docker Desktop?") from None
-    archivo = AQUI / (a.nombre.replace(":", "-") + ".tar.gz")
+    # Fuera de esta carpeta: el validador de Chipzen la pesa entera y suspende si pasa de 250 MB
+    carpeta = RAIZ / "imagenes"
+    carpeta.mkdir(exist_ok=True)
+    archivo = carpeta / (a.nombre.replace(":", "-") + ".tar.gz")
     with subprocess.Popen(["docker", "save", a.nombre], stdout=subprocess.PIPE) as p, gzip.open(archivo, "wb") as f:
         shutil.copyfileobj(p.stdout, f, 1 << 20)
     if p.returncode:

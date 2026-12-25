@@ -234,7 +234,7 @@ En dos partidas en Chipzen, el bot creía estar igualado cuando ya iba perdiendo
 
 ```bash
 python generar_partidas.py --stockfish ruta/a/stockfish --minutos 112 --semillas data/salto20_600k.csv.gz --semilla 1 --salida data/partidas_1.csv
-python entrenar_rapido.py --lichess data/salto20_600k.csv.gz --material data/material.csv.gz --partidas data/partidas_1.csv.gz data/partidas_2.csv.gz --epocas 20 --salida modelos/partidas
+python entrenar_rapido.py --lichess data/salto20_600k.csv.gz --material data/material.csv.gz --partidas data/partidas_1.csv.gz data/partidas_2.csv.gz --epocas 20 --capa2 64 --l1 0 --salida modelos/partidas
 ```
 
 `generar_partidas.py` hace que Stockfish juegue contra sí mismo (5.000 nodos por jugada, un 12% de jugadas al azar) y guarda las posiciones tranquilas: 1,16 millones en dos tandas. `entrenar_rapido.py` entrena la misma red, con PyTorch y sin guardar los ceros de la entrada: unos 12 s por época en 2 procesadores.
@@ -244,7 +244,24 @@ python entrenar_rapido.py --lichess data/salto20_600k.csv.gz --material data/mat
 | Prueba de Lichess, tranquilas sin mate | 8,7 | **8,1** |
 | Las dos partidas de Chipzen (157 posiciones, no usadas para entrenar) | 18,5 | **9,2** |
 
-Duelo directo con la búsqueda en C, 80 ms por jugada, 96 partidas: 63 victorias, 9 tablas, 24 derrotas, +150 Elo (95%: de +83 a +229). Esta red es la que se usa en Chipzen; la web y `bot.py` siguen con `modelos/material`.
+Duelo directo con la búsqueda en C, 80 ms por jugada, 96 partidas: 63 victorias, 9 tablas, 24 derrotas, +150 Elo (95%: de +83 a +229). La web y `bot.py` siguen con `modelos/material`.
+
+## Fase 10: la misma red, más rápida
+
+La red de la fase 9 juega mejor pero es más lenta: tiene activas de media 139 de sus 256 neuronas, frente a 49 de la anterior, y calcular la salida era más de la mitad del tiempo de cada posición. Tres cambios:
+
+1. **Enteros de 16 bits** en `rapido.c` en vez de float: el doble de números por instrucción y casi la misma valoración (diferencia media de 0,001 en una escala de −1 a 1).
+2. **Segunda capa de 32 neuronas** en vez de 64: el error apenas cambia (MSE 0,0058 en posiciones de partidas, frente a 0,0057).
+3. **Penalización L1** a las neuronas activas al entrenar.
+
+| Mismas 6 posiciones, 1 s cada una | Fase 9 | Fase 10 |
+|---|---|---|
+| Nodos por segundo | 540.000 | **1.300.000** |
+| Profundidad media | 12,2 | **13,5** |
+
+Duelo directo a 80 ms por jugada, 100 partidas: 66 victorias, 17 tablas, 17 derrotas, +186 Elo (95%: de +123 a +264). Es la red que se usa en Chipzen (`modelos/rapida`).
+
+También probé una red con dos perspectivas (la de los motores modernos), pero con estos datos memorizaba demasiado: MSE 0,0074 en partidas.
 
 ## Jugar en Chipzen
 
@@ -257,7 +274,7 @@ chipzen-sdk validate chipzen_ajedrez
 python chipzen_ajedrez/empaquetar.py mi-bot-v1
 ```
 
-La última orden necesita Docker abierto y crea `chipzen_ajedrez/mi-bot-v1.tar.gz`, que es lo que se sube. El log de cada partida guarda la jugada, la valoración, la profundidad y el tiempo.
+La última orden necesita Docker abierto y crea `imagenes/mi-bot-v1.tar.gz`, que es lo que se sube. El log de cada partida guarda la jugada, la valoración, la profundidad y el tiempo.
 
 La búsqueda de `bot.py` se queda en unos 17.000 nodos por segundo y profundidad 3–4. Para Chipzen, `rapido.c` hace la búsqueda en C con esa misma red: alrededor de 1 millón de nodos por segundo y profundidad 12 en el mismo equipo. Añade tabla de transposición, jugada nula, reducciones y un acumulador que solo recalcula en la primera capa lo que cambia con cada jugada. Se compila al crear la imagen; sin compilar, el bot usa la búsqueda de `bot.py`. La web no cambia.
 

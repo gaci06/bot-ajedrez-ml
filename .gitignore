@@ -13,8 +13,13 @@ modelos/material/*
 modelos/partidas/*
 !modelos/partidas/pesos.npz
 !modelos/partidas/resultado.json
+!modelos/rapida/
+modelos/rapida/*
+!modelos/rapida/pesos.npz
+!modelos/rapida/resultado.json
 __pycache__/
 *.pyc
 .venv/
 .ipynb_checkpoints/
 .wrangler/
+imagenes/
