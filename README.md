@@ -259,9 +259,28 @@ La red de la fase 9 juega mejor pero es más lenta: tiene activas de media 139 d
 | Nodos por segundo | 540.000 | **1.300.000** |
 | Profundidad media | 12,2 | **13,5** |
 
-Duelo directo a 80 ms por jugada, 100 partidas: 66 victorias, 17 tablas, 17 derrotas, +186 Elo (95%: de +123 a +264). Es la red que se usa en Chipzen (`modelos/rapida`).
+Duelo directo a 80 ms por jugada, 100 partidas: 66 victorias, 17 tablas, 17 derrotas, +186 Elo (95%: de +123 a +264). La red está en `modelos/rapida`.
 
 También probé una red con dos perspectivas (la de los motores modernos), pero con estos datos memorizaba demasiado: MSE 0,0074 en partidas.
+
+## Fase 11: más medios juegos
+
+Contra Kingmaker, un bot de Chipzen, la red se veía algo mejor (+0,10) cuando iba perdiendo por 1,6 peones, y con 1,16 millones de posiciones ya empezaba a memorizar. Hay 1,49 millones más, con más medios juegos y más posiciones apretadas:
+
+```bash
+python generar_partidas.py --stockfish ruta/a/stockfish --minutos 95 --semillas data/salto20_600k.csv.gz --desde-lichess 0.7 --piezas-inicio 20 --piezas-fin 12 --decidida 600 --semilla 3 --salida data/partidas_3.csv
+python entrenar_rapido.py --lichess data/salto20_600k.csv.gz --material data/material.csv.gz --partidas data/partidas_1.csv.gz data/partidas_2.csv.gz data/partidas_3.csv.gz data/partidas_4.csv.gz --epocas 20 --semilla 1 --salida modelos/medio_juego
+```
+
+| MAE en puntos, posiciones no usadas para entrenar | Fase 10 | Fase 11 |
+|---|---|---|
+| Partidas de la fase 9 (57.887) | 4,8 | **4,4** |
+| Partidas nuevas (72.589) | 5,8 | **5,2** |
+| Las diez partidas de Chipzen (805) | 12,1 | **10,7** |
+
+Duelo directo a 80 ms por jugada, 177 partidas: 91 victorias, 43 tablas, 43 derrotas, +95 Elo (95%: de +51 a +143). A 250 ms por jugada, 34 partidas: 17 victorias, 7 tablas, 10 derrotas. Es la red que se usa en Chipzen (`modelos/medio_juego`).
+
+En partidas reales el error sigue siendo más del doble que en las de Stockfish contra sí mismo. Entrenar 40 épocas en vez de 20 no cambia el resultado: +79 Elo (de +35 a +127).
 
 ## Jugar en Chipzen
 

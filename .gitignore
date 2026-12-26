@@ -17,6 +17,10 @@ modelos/partidas/*
 modelos/rapida/*
 !modelos/rapida/pesos.npz
 !modelos/rapida/resultado.json
+!modelos/medio_juego/
+modelos/medio_juego/*
+!modelos/medio_juego/pesos.npz
+!modelos/medio_juego/resultado.json
 __pycache__/
 *.pyc
 .venv/

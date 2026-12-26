@@ -8,6 +8,8 @@ Se guardan las tranquilas y sin mate: sin jaque y con una mejor jugada que no ca
 lo resuelve la búsqueda del bot.
 
     python generar_partidas.py --stockfish ruta/a/stockfish --minutos 60 --semilla 1 --salida data/partidas_1.csv
+
+Para que salgan más medios juegos: --desde-lichess 0.7 --piezas-inicio 20 --piezas-fin 12 --decidida 600
 """
 
 import argparse
@@ -52,8 +54,8 @@ class Stockfish:
         return cp, chess.Move.from_uci(lineas[-1].split()[1])
 
 
-def inicio(rng, semillas):
-    if semillas and rng.random() < 0.4:
+def inicio(rng, semillas, prop):
+    if semillas and rng.random() < prop:
         b = chess.Board(rng.choice(semillas))
         n = rng.randint(0, 2)
     else:
@@ -74,6 +76,10 @@ def main():
     ap.add_argument("--nodos", type=int, default=5000)
     ap.add_argument("--azar", type=float, default=0.12, help="proporción de jugadas al azar")
     ap.add_argument("--semillas", type=Path, help="CSV de Lichess (data/salto20_600k.csv.gz) para empezar partidas")
+    ap.add_argument("--desde-lichess", type=float, default=0.4, help="proporción de partidas que empiezan en --semillas")
+    ap.add_argument("--piezas-inicio", type=int, default=0, help="mínimo de piezas de las posiciones de --semillas")
+    ap.add_argument("--piezas-fin", type=int, default=0, help="la partida se corta al quedar menos piezas")
+    ap.add_argument("--decidida", type=int, default=1200, help="se corta tras 4 jugadas con más ventaja que esta (centipeones)")
     ap.add_argument("--semilla", type=int, default=1)
     ap.add_argument("--salida", type=Path, required=True)
     a = ap.parse_args()
@@ -84,17 +90,18 @@ def main():
 
         d = cargar(a.semillas)
         semillas = list(d["fen"][(d["grupo"] == "entrenamiento") & ~d["mate"]])
+        semillas = [f for f in semillas if a.piezas_inicio <= sum(c.isalpha() for c in f.split(" ")[0]) <= 32]
     rng, sf = random.Random(a.semilla), Stockfish(a.stockfish)
     fin, partida, total = time.time() + a.minutos * 60, 0, 0
     with open(a.salida, "w", encoding="utf-8") as f:
         f.write("partida,fen,cp\n")  # cp desde blancas
         while time.time() < fin:
-            b, decidida = inicio(rng, semillas), 0
+            b, decidida = inicio(rng, semillas, a.desde_lichess), 0
             if not b.is_valid():
                 continue
             partida += 1
             for _ in range(160):
-                if b.is_game_over() or b.is_repetition(3) or b.halfmove_clock >= 60:
+                if b.is_game_over() or b.is_repetition(3) or b.halfmove_clock >= 60 or len(b.piece_map()) < a.piezas_fin:
                     break
                 cp, m = sf.evaluar(b.fen(), a.nodos)
                 if cp is None:
@@ -102,7 +109,7 @@ def main():
                 if not b.is_check() and not b.is_capture(m) and not m.promotion:
                     f.write(f"{a.semilla}_{partida},{b.fen()},{cp if b.turn else -cp}\n")
                     total += 1
-                decidida = decidida + 1 if abs(cp) > 1200 else 0
+                decidida = decidida + 1 if abs(cp) > a.decidida else 0
                 if decidida >= 4:
                     break
                 b.push(rng.choice(list(b.legal_moves)) if rng.random() < a.azar else m)
